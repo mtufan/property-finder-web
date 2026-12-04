@@ -98,6 +98,18 @@
             <span>🔓 Hide Low-Rent Exceptions (<span id="low-rent-bypass-count">0</span>)</span>
           </label>
           <button id="btn-ms-bypassed_filter_label" onclick="openPopover(event,'bypassed_filter_label','Low-Rent Bypass Reason')" class="px-2.5 py-1.5 rounded-lg border border-amber-500/40 bg-[var(--background)] text-amber-200 font-mono text-xs truncate max-w-[190px]" title="Include or Exclude specific bypassed filter categories (e.g. EXCLUDED_SHORT_LEASE, EXCLUDED_SUB_FIRST_FLOOR)">⚡ Bypass: All ▾</button>
+          <select id="f-date-window" onchange="render()" class="px-2.5 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--background)] font-semibold" title="Filter by latest listing activity (Added or Price Reduced)">
+            <option value="">📅 Date: Any</option>
+            <option value="1">📅 Last 24 hours</option>
+            <option value="2">📅 Last 2 days</option>
+            <option value="3">📅 Last 3 days</option>
+            <option value="7">📅 Last 7 days</option>
+            <option value="14">📅 Last 14 days</option>
+            <option value="30">📅 Last 30 days</option>
+            <option value="90">📅 Last 3 months</option>
+            <option value="180">📅 Last 6 months</option>
+            <option value="reduced">📉 Price Reduced only</option>
+          </select>
           <button id="btn-save-default" onclick="saveDefaultSoftFilters()" title="Saves your current filters & sort as the default startup view whenever you open or refresh this page" class="px-2.5 py-1.5 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] font-semibold">💾 Save as Default</button>
           <button onclick="clearAllFilters()" class="px-3 py-1.5 rounded-lg bg-[var(--secondary)] text-[var(--secondary-foreground)] border border-[var(--border)] font-semibold">Clear Soft Filters</button>
         </div>
@@ -1206,7 +1218,7 @@
     }
 
     function clearAllFilters() {
-      ['f-pid','f-addr','f-work','f-centre','f-walk','f-rent-pct','f-score','f-date','f-min-inc-expr'].forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; });
+      ['f-pid','f-addr','f-work','f-centre','f-walk','f-rent-pct','f-score','f-date','f-date-window','f-min-inc-expr'].forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; });
       const mio = document.getElementById('f-min-inc-only'); if (mio) mio.checked = false;
       const hlrb = document.getElementById('f-hide-low-rent-bypass'); if (hlrb) hlrb.checked = false;
       MULTI_COLS.forEach(c => { selectedSets[c].clear(); excludeModes[c] = false; });
@@ -1293,8 +1305,21 @@
       const frp = document.getElementById('f-rent-pct').value.trim();
       const fsc = document.getElementById('f-score').value.trim();
       const fd = document.getElementById('f-date').value.trim().toLowerCase();
+      const fDateWin = (document.getElementById('f-date-window')?.value || '').trim();
       const fMinInc = (document.getElementById('f-min-inc-expr')?.value || '').trim();
       const fIncOnly = Boolean(document.getElementById('f-min-inc-only')?.checked);
+
+      function matchDateWindow(dateDisplay, winVal, nowMs) {
+        if (!winVal) return true;
+        const s = String(dateDisplay || '');
+        if (winVal === 'reduced') return s.toLowerCase().includes('reduced');
+        const matches = s.match(/\d{4}-\d{2}-\d{2}/g);
+        if (!matches || matches.length === 0) return false;
+        const latest = matches[matches.length - 1];
+        const ts = Date.parse(latest + 'T00:00:00Z');
+        if (Number.isNaN(ts)) return false;
+        return ((nowMs - ts) / 86400000) <= (Number(winVal) + 0.999);
+      }
 
       function matchIncomeExpr(val, rawExpr, requireStated) {
         if (!rawExpr) return true;
@@ -1328,7 +1353,7 @@
       const hideRem = Boolean(document.getElementById('f-hide-removed')?.checked);
       const hideLowRentBypass = Boolean(document.getElementById('f-hide-low-rent-bypass')?.checked);
       const filterSig = JSON.stringify([
-        activeProfile, sortKey, sortDir, hideRem, hideLowRentBypass, fp, fa, fwk, fct, fwlk, frp, fsc, fd, fMinInc, fIncOnly,
+        activeProfile, sortKey, sortDir, hideRem, hideLowRentBypass, fp, fa, fwk, fct, fwlk, frp, fsc, fd, fDateWin, fMinInc, fIncOnly,
         MULTI_COLS.map(c => [c, Boolean(excludeModes[c]), Array.from(selectedSets[c]).sort()])
       ]);
       if (!keepPage && filterSig !== lastFilterSig) {
@@ -1336,6 +1361,7 @@
       }
       lastFilterSig = filterSig;
 
+      const nowMs = Date.now();
       let list = ITEMS.filter(it => {
         if ((activeProfile === 'score_own_home' || activeProfile === 'score_overall') && it.tier === 'Auction' && selectedSets['tier'].size === 0) return false;
         if (hideLowRentBypass && it.is_low_rent_bypass) return false;
@@ -1357,6 +1383,7 @@
         if (frp && !matchNumExpr(it.so_rent_pct, frp)) return false;
         if (fsc && !matchNumExpr(it.score, fsc)) return false;
         if (fd && !it.date_display.toLowerCase().includes(fd)) return false;
+        if (fDateWin && !matchDateWindow(it.date_display, fDateWin, nowMs)) return false;
         if (fIncOnly && !fMinInc && it.min_income_req_gbp == null) return false;
         if (fMinInc && !matchIncomeExpr(it.min_income_req_gbp, fMinInc, fIncOnly)) return false;
         for (const col of MULTI_COLS) {
@@ -1766,6 +1793,7 @@
           'f-rent-pct': document.getElementById('f-rent-pct')?.value || '',
           'f-score': document.getElementById('f-score')?.value || '',
           'f-date': document.getElementById('f-date')?.value || '',
+          'f-date-window': document.getElementById('f-date-window')?.value || '',
         },
         hideRemoved: Boolean(document.getElementById('f-hide-removed')?.checked),
         hideLowRentBypass: Boolean(document.getElementById('f-hide-low-rent-bypass')?.checked),
@@ -1778,7 +1806,7 @@
 
     function applySoftFilterState(state) {
       if (!state) return;
-      ['f-pid', 'f-addr', 'f-rent-pct', 'f-score', 'f-date'].forEach(id => {
+      ['f-pid', 'f-addr', 'f-rent-pct', 'f-score', 'f-date', 'f-date-window'].forEach(id => {
         const el = document.getElementById(id);
         if (el) el.value = (state.inputs && state.inputs[id]) ? state.inputs[id] : '';
       });
