@@ -1,0 +1,2914 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title id="app-title">PROPERTY_FINDER — Unified Control Center</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.min.js"></script>
+  <script src="./cloud_bridge.js"></script>
+  <style>
+    :root {
+      --background: #0f172a;
+      --foreground: #f8fafc;
+      --card: #1e293b;
+      --border: #334155;
+      --muted-foreground: #94a3b8;
+      --primary: #3b82f6;
+      --primary-foreground: #ffffff;
+      --secondary: #334155;
+      --secondary-foreground: #f1f5f9;
+    }
+    /* Responsive compact fit so all Explorer columns fit cleanly on laptop screens */
+    #panel-explorer table { font-size: 11px; line-height: 1.25; }
+    #panel-explorer table th, #panel-explorer table td { padding: 5px 5px !important; }
+    #panel-explorer table thead tr:nth-child(2) th { padding: 3px 3px !important; }
+    #panel-explorer table thead input,
+    #panel-explorer table thead button { font-size: 10px !important; padding: 2px 4px !important; max-width: 100%; }
+    #panel-explorer table td:nth-child(5) { max-width: 170px; }
+    #panel-explorer table td:nth-child(7) { max-width: 115px; }
+    #panel-explorer table td:nth-child(8) { max-width: 90px; }
+  </style>
+</head>
+<body class="bg-[var(--background)] text-[var(--foreground)] antialiased px-2 py-3">
+  <div class="w-full max-w-[1920px] mx-auto space-y-2.5">
+    <!-- Top Header & Tabs -->
+    <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
+      <div>
+        <div class="flex flex-wrap items-center gap-2 mb-1">
+          <span class="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-[var(--primary)] text-[var(--primary-foreground)]" id="app-title-badge">PROPERTY_FINDER</span>
+          <span class="px-2.5 py-0.5 rounded-full text-xs font-mono bg-[var(--secondary)] text-[var(--secondary-foreground)]"><span id="vault-kpi-banner">Loading vault…</span></span>
+          <span id="server-status" class="px-2.5 py-0.5 rounded-full text-[11px] font-mono border border-[var(--border)] text-[var(--muted-foreground)]">Static File Mode</span>
+        </div>
+        <h1 class="text-base font-bold">Unified Control Center — Hard Filters (Pre-Render) &amp; Soft Explorer</h1>
+        <p class="text-xs text-[var(--muted-foreground)]">Hard-filtered flats stay cached in SQLite (change caps anytime without re-scraping Rightmove), and are strictly excluded before rendering this list.</p>
+      </div>
+      <div class="flex flex-wrap items-center gap-2 text-xs">
+        <span id="count-badge-right" class="px-3 py-1.5 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] font-mono font-bold">Loading…</span>
+        <button id="tab-btn-explorer" onclick="switchTab('explorer')" class="px-3 py-1.5 rounded-lg font-bold border border-[var(--border)] bg-[var(--secondary)] text-[var(--secondary-foreground)]">1. Explorer (Soft Filters)</button>
+        <button id="tab-btn-vision" onclick="switchTab('vision')" class="px-3 py-1.5 rounded-lg font-semibold border border-amber-500/50 bg-amber-500/10 text-amber-300">2. 🎯 Vision Trainer (<span id="vis-tab-flagged">0</span> flagged)</button>
+        <button id="tab-btn-map" onclick="switchTab('map')" class="px-3 py-1.5 rounded-lg font-semibold border border-[var(--border)] bg-[var(--background)]">3. 🗺 London Map</button>
+        <button id="tab-btn-enquiries" onclick="switchTab('enquiries')" class="px-3 py-1.5 rounded-lg font-semibold border border-[var(--border)] bg-[var(--background)]">4. ✉ Enquiries &amp; Notes (<span id="enq-tab-count">0</span>)</button>
+        <button id="tab-btn-hard" onclick="switchTab('hard')" class="px-3 py-1.5 rounded-lg font-semibold border border-[var(--border)] bg-[var(--background)]">5. Hard Filters &amp; Vault (<span id="hf-tab-hidden">0</span> hidden)</button>
+      </div>
+    </div>
+
+    <!-- TAB 1: EXPLORER (LEVEL-2 SOFT FILTERS) -->
+    <div id="panel-explorer" class="space-y-3">
+      <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+        <div class="text-[var(--muted-foreground)]">
+          <strong>Level-2 Soft Filters:</strong> Click any <strong>▾</strong> button to multi-select options, type numeric ranges (e.g. <code>&lt;=400000</code>, <code>&gt;=80</code>), or click headers to sort.
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <select id="profile-select" onchange="switchProfile()" class="px-2.5 py-1.5 rounded-lg border border-[var(--primary)] bg-[var(--background)] font-bold">
+            <option value="score_overall">Rating: Overall (Math v3 Composite)</option>
+            <option value="score_own_home">Rating: Own Home (Math v3: Fin 34 / Mobility+Affl 34 / Spec+Lease 32)</option>
+            <option value="score_investment">Rating: Investment / Rental</option>
+            <option value="score_wildcard">Rating: Bargain / Wildcard (incl. Auctions)</option>
+          </select>
+          <select id="sort-select" onchange="applySortSelect()" class="px-2.5 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--background)] font-semibold">
+            <option value="score:-1">Sort: Score (High → Low)</option>
+            <option value="score:1">Sort: Score (Low → High)</option>
+            <option value="affluence:-1">Sort: Affluence (High → Low)</option>
+            <option value="affluence:1">Sort: Affluence (Low → High)</option>
+            <option value="price:1">Sort: Share / Asking Price (Low → High)</option>
+            <option value="price:-1">Sort: Share / Asking Price (High → Low)</option>
+            <option value="full_price:1">Sort: Full Price / FMV (Low → High)</option>
+            <option value="full_price:-1">Sort: Full Price / FMV (High → Low)</option>
+            <option value="monthly_cost:1">Sort: Monthly Cost (Low → High)</option>
+            <option value="monthly_cost:-1">Sort: Monthly Cost (High → Low)</option>
+            <option value="lease_yrs:-1">Sort: Lease Years (High → Low)</option>
+            <option value="mechanism:1">Sort: Mechanism (A → Z)</option>
+            <option value="so_rent_pct:1">Sort: Rem. Rent % (Low → High)</option>
+            <option value="so_rent_pct:-1">Sort: Rem. Rent % (High → Low)</option>
+            <option value="to_work_min:1">Sort: To Finchley Rd (Fastest First)</option>
+            <option value="to_centre_min:1">Sort: To Centre (Fastest First)</option>
+            <option value="walk_min:1">Sort: Walk to Station (Shortest First)</option>
+            <option value="date_display:-1">Sort: Date (Newest First)</option>
+            <option value="date_display:1">Sort: Date (Oldest First)</option>
+          </select>
+          <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--background)] cursor-pointer select-none">
+            <input id="f-hide-removed" type="checkbox" onchange="render()" />
+            <span>Hide Disapproved</span>
+          </label>
+          <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-amber-500/40 bg-amber-500/10 text-amber-200 cursor-pointer select-none" title="1-click hide all low-rent (&lt;2.5%) flats that bypassed a hard filter or owner rule">
+            <input id="f-hide-low-rent-bypass" type="checkbox" onchange="render()" />
+            <span>🔓 Hide Low-Rent Exceptions (<span id="low-rent-bypass-count">0</span>)</span>
+          </label>
+          <button id="btn-ms-bypassed_filter_label" onclick="openPopover(event,'bypassed_filter_label','Low-Rent Bypass Reason')" class="px-2.5 py-1.5 rounded-lg border border-amber-500/40 bg-[var(--background)] text-amber-200 font-mono text-xs truncate max-w-[190px]" title="Include or Exclude specific bypassed filter categories (e.g. EXCLUDED_SHORT_LEASE, EXCLUDED_SUB_FIRST_FLOOR)">⚡ Bypass: All ▾</button>
+          <button id="btn-save-default" onclick="saveDefaultSoftFilters()" title="Saves your current filters & sort as the default startup view whenever you open or refresh this page" class="px-2.5 py-1.5 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] font-semibold">💾 Save as Default</button>
+          <button onclick="clearAllFilters()" class="px-3 py-1.5 rounded-lg bg-[var(--secondary)] text-[var(--secondary-foreground)] border border-[var(--border)] font-semibold">Clear Soft Filters</button>
+        </div>
+      </div>
+
+      <!-- Saved Searches Manager Bar (Add / Apply / Update / Rename / Delete) -->
+      <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+        <div class="flex flex-wrap items-center gap-1.5">
+          <span class="font-mono text-[10px] uppercase tracking-wider text-[var(--muted-foreground)] font-bold mr-1">🔖 Saved Searches:</span>
+          <div id="saved-searches-list" class="flex flex-wrap items-center gap-1.5"></div>
+        </div>
+        <div class="flex flex-wrap items-center gap-1.5">
+          <label class="flex items-center gap-1 px-2 py-1 rounded-lg border border-[var(--border)] bg-[var(--background)] font-mono text-[11px]" title="Filter by explicit Minimum Income (supports <=56k, >=45k, 40k-56k, or plain 56k meaning <=56k)">
+            <span class="text-[var(--muted-foreground)]">💰 MinInc:</span>
+            <input id="f-min-inc-expr" oninput="scheduleRender()" placeholder="<=56k / 40k-56k" class="w-24 bg-transparent outline-none text-[var(--foreground)] font-bold" />
+          </label>
+          <label class="flex items-center gap-1 px-2 py-1 rounded-lg border border-[var(--border)] bg-[var(--background)] text-[11px] cursor-pointer" title="Only show flats that explicitly state a Minimum Income in their description">
+            <input id="f-min-inc-only" type="checkbox" onchange="render()" />
+            <span class="text-[var(--muted-foreground)]">Stated only</span>
+          </label>
+          <label class="flex items-center gap-1 px-2 py-1 rounded-lg border border-sky-500/40 bg-sky-500/10 text-[11px] cursor-pointer font-semibold text-sky-300" title="Collapse multiple plots in the same building/development (e.g. Saxon Wharf, Kidbrooke Village) into 1 expandable row">
+            <input id="f-group-bldg" type="checkbox" onchange="render()" />
+            <span>🏢 Group by Building</span>
+          </label>
+          <button id="btn-saved-add" onclick="createSavedSearchFromCurrent()" title="Save current active filters & sort as a new Saved Search" class="px-2.5 py-1 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/40 font-semibold">+ Save Current Search</button>
+          <button id="btn-saved-update" onclick="updateActiveSavedSearch()" class="hidden px-2.5 py-1 rounded-lg bg-sky-500/20 hover:bg-sky-500/30 text-sky-300 border border-sky-500/40 font-semibold" title="Overwrite the active Saved Search with your current filters & sort">↻ Update Active</button>
+          <button id="btn-saved-rename" onclick="renameActiveSavedSearch()" class="hidden px-2 py-1 rounded-lg border border-[var(--border)] bg-[var(--background)] hover:bg-[var(--secondary)] text-[var(--foreground)] font-semibold" title="Rename the active Saved Search">✎ Rename</button>
+          <button id="btn-saved-delete" onclick="deleteActiveSavedSearch()" class="hidden px-2 py-1 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/40 font-semibold" title="Delete the active Saved Search">🗑 Delete</button>
+        </div>
+      </div>
+
+      <!-- Floating Multi-Select Popover -->
+      <div id="ms-popover" class="hidden fixed z-50 w-72 bg-[var(--card)] border border-[var(--border)] rounded-xl shadow-2xl p-3 text-xs space-y-2">
+        <div class="flex items-center justify-between border-b border-[var(--border)] pb-1.5">
+          <span id="ms-title" class="font-bold">Filter</span>
+          <button onclick="closePopover()" class="text-[var(--muted-foreground)] hover:text-[var(--foreground)]">✕</button>
+        </div>
+        <input id="ms-search" oninput="renderPopoverList()" placeholder="Search options…" class="w-full px-2 py-1 rounded border border-[var(--border)] bg-[var(--background)] text-xs" />
+        <label id="ms-parent-wrap" class="hidden flex items-center gap-1.5 px-2 py-1 rounded bg-[var(--background)] border border-[var(--border)] text-[11px] cursor-pointer">
+          <input id="ms-follow-parent" type="checkbox" checked onchange="renderPopoverList()" />
+          <span>Filter by selected Borough(s)</span>
+        </label>
+        <div class="flex items-center justify-between gap-1 text-[11px]">
+          <div class="flex items-center gap-1 font-mono text-[10px]">
+            <button id="pop-mode-inc" onclick="setPopoverExcludeMode(false)" class="px-1.5 py-0.5 rounded bg-[var(--primary)] text-[var(--primary-foreground)] font-bold">Include</button>
+            <button id="pop-mode-exc" onclick="setPopoverExcludeMode(true)" class="px-1.5 py-0.5 rounded border border-[var(--border)] bg-[var(--background)]">Exclude</button>
+          </div>
+          <div class="flex items-center gap-2">
+            <button onclick="selectAllPopover(true)" class="underline text-[var(--primary)]">Select All</button>
+            <button onclick="selectAllPopover(false)" class="underline text-[var(--muted-foreground)]">Clear</button>
+          </div>
+        </div>
+        <div class="flex items-center justify-end gap-1 font-mono text-[10px]">
+          <button id="pop-srt-az" onclick="setPopoverSort('az')" class="px-1.5 py-0.5 rounded bg-[var(--primary)] text-[var(--primary-foreground)] font-bold">A–Z</button>
+          <button id="pop-srt-count" onclick="togglePopoverCountSort()" class="px-1.5 py-0.5 rounded border border-[var(--border)] bg-[var(--background)]">Count ↕</button>
+        </div>
+        <div id="ms-options" class="max-h-56 overflow-y-auto space-y-1 pr-1"></div>
+      </div>
+
+      <!-- Top Pagination Bar (prevents 7,700-row DOM lag -> <8ms 60fps render) -->
+      <div id="pager-top" class="bg-[var(--card)] border border-[var(--border)] rounded-xl px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs"></div>
+
+      <!-- Mobile Quick Filter Bar & Card View (< 768px) -->
+      <div class="md:hidden bg-[var(--card)] border border-[var(--border)] rounded-xl p-2.5 space-y-2 text-xs">
+        <div class="grid grid-cols-2 gap-2">
+          <input id="m-addr" oninput="document.getElementById('f-addr').value=this.value;scheduleRender()" placeholder="Search street / area…" class="col-span-2 px-2.5 py-2 rounded-lg border border-[var(--border)] bg-[var(--background)] text-xs" />
+          <input id="m-score" oninput="document.getElementById('f-score').value=this.value;scheduleRender()" placeholder="Score (e.g. >=75)" class="px-2.5 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--background)] font-mono text-xs" />
+          <input id="m-work" oninput="document.getElementById('f-work').value=this.value;scheduleRender()" placeholder="Finchley Rd (e.g. <=45)" class="px-2.5 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--background)] font-mono text-xs" />
+        </div>
+      </div>
+      <div id="mobile-cards" class="md:hidden space-y-2.5"></div>
+
+      <div class="hidden md:block bg-[var(--card)] border border-[var(--border)] rounded-xl overflow-x-auto">
+        <table class="w-full text-left border-collapse text-xs">
+          <thead>
+            <tr class="border-b border-[var(--border)] text-[var(--muted-foreground)] select-none">
+              <th class="p-2">#</th>
+              <th class="p-2">Photo</th>
+              <th class="p-2 cursor-pointer" onclick="toggleSort('pid')">ID ↕</th>
+              <th class="p-2 cursor-pointer" onclick="toggleSort('platform')">Platform ↕</th>
+              <th class="p-2 cursor-pointer" onclick="toggleSort('address')">Property ↕</th>
+              <th class="p-2 cursor-pointer" onclick="toggleSort('postcode')">Postcode ↕</th>
+              <th class="p-2 cursor-pointer" onclick="toggleSort('area')">Area (Neighbourhood) ↕</th>
+              <th class="p-2 cursor-pointer" onclick="toggleSort('borough')">Borough ↕</th>
+              <th class="p-2 cursor-pointer" onclick="toggleSort('to_work_min')" title="Door-to-door minutes to Finchley Road (09:15 arr, <=1 bus, bike <=15m first)">To Finchley Rd <span id="srt-to_work_min">↕</span></th>
+              <th class="p-2 cursor-pointer" onclick="toggleSort('to_centre_min')" title="Door-to-door minutes to fastest Central London hub (19:00 dep)">To Centre <span id="srt-to_centre_min">↕</span></th>
+              <th class="p-2 cursor-pointer" onclick="toggleSort('walk_min')" title="Nearest station and walking minutes (exact >15m hidden)">Station · Walk <span id="srt-walk_min">↕</span></th>
+              <th class="p-2 cursor-pointer" onclick="toggleSort('beds_type')">Beds / Type ↕</th>
+              <th class="p-2 cursor-pointer" onclick="toggleSort('price')">Price <span id="srt-price">↕</span></th>
+              <th class="p-2 cursor-pointer" onclick="toggleSort('full_price')">Full Price (FMV) <span id="srt-full_price">↕</span></th>
+              <th class="p-2 cursor-pointer" onclick="toggleSort('tier')">Tier ↕</th>
+              <th class="p-2 cursor-pointer" onclick="toggleSort('mechanism')">Mechanism <span id="srt-mechanism">↕</span></th>
+              <th class="p-2 cursor-pointer" onclick="toggleSort('so_rent_pct')" title="Shared Ownership annual rent as % of unsold/remaining equity">Rem. Rent % <span id="srt-so_rent_pct">↕</span></th>
+              <th class="p-2 cursor-pointer" onclick="toggleSort('lease_yrs')">Lease <span id="srt-lease_yrs">↕</span></th>
+              <th class="p-2 cursor-pointer" onclick="toggleSort('monthly_cost')">Monthly Cost <span id="srt-monthly_cost">↕</span></th>
+              <th class="p-2 cursor-pointer" onclick="toggleSort('score')">Score <span id="srt-score">▼</span></th>
+              <th class="p-2 cursor-pointer" onclick="toggleSort('date_display')">Date <span id="srt-date_display">↕</span></th>
+              <th class="p-2 cursor-pointer" onclick="toggleSort('status_label')">Status ↕</th>
+              <th class="p-2">Actions</th>
+            </tr>
+            <tr class="border-b border-[var(--border)] bg-[var(--background)]">
+              <th class="p-1.5"></th>
+              <th class="p-1.5"></th>
+              <th class="p-1.5"><input id="f-pid" oninput="scheduleRender()" placeholder="ID…" class="w-20 px-1.5 py-1 rounded border border-[var(--border)] bg-[var(--card)] font-mono text-[11px]" /></th>
+              <th class="p-1.5"><button id="btn-ms-platform" onclick="openPopover(event,'platform','Platform')" class="w-full text-left px-2 py-1 rounded border border-[var(--border)] bg-[var(--card)] text-[11px] truncate">All ▾</button></th>
+              <th class="p-1.5"><input id="f-addr" oninput="scheduleRender()" placeholder="Street… or -pegler" class="w-32 px-1.5 py-1 rounded border border-[var(--border)] bg-[var(--card)] text-[11px]" /></th>
+              <th class="p-1.5"><button id="btn-ms-postcode" onclick="openPopover(event,'postcode','Postcode')" class="w-full text-left px-2 py-1 rounded border border-[var(--border)] bg-[var(--card)] font-mono text-[11px] truncate">All ▾</button></th>
+              <th class="p-1.5"><button id="btn-ms-area" onclick="openPopover(event,'area','Area (Neighbourhood)')" class="w-full text-left px-2 py-1 rounded border border-[var(--border)] bg-[var(--card)] text-[11px] truncate">All ▾</button></th>
+              <th class="p-1.5"><button id="btn-ms-borough" onclick="openPopover(event,'borough','Borough')" class="w-full text-left px-2 py-1 rounded border border-[var(--border)] bg-[var(--card)] text-[11px] truncate">All ▾</button></th>
+              <th class="p-1.5"><input id="f-work" oninput="scheduleRender()" placeholder="<=45" class="w-16 px-1.5 py-1 rounded border border-[var(--border)] bg-[var(--card)] font-mono text-[11px]" /></th>
+              <th class="p-1.5"><input id="f-centre" oninput="scheduleRender()" placeholder="<=25" class="w-16 px-1.5 py-1 rounded border border-[var(--border)] bg-[var(--card)] font-mono text-[11px]" /></th>
+              <th class="p-1.5"><div class="flex flex-col gap-1"><button id="btn-ms-nearest_station" onclick="openPopover(event,'nearest_station','Nearest Station')" class="w-24 text-left px-1.5 py-0.5 rounded border border-[var(--border)] bg-[var(--card)] text-[10px] truncate" title="Filter by Nearest Station (multi-select Include / Exclude)">All ▾</button><input id="f-walk" oninput="scheduleRender()" placeholder="<=15m" class="w-24 px-1.5 py-0.5 rounded border border-[var(--border)] bg-[var(--card)] font-mono text-[10px]" title="Filter by walking minutes (e.g. <=10, <=15)" /></div></th>
+              <th class="p-1.5"><button id="btn-ms-beds_type" onclick="openPopover(event,'beds_type','Beds / Type')" class="w-full text-left px-2 py-1 rounded border border-[var(--border)] bg-[var(--card)] text-[11px] truncate">All ▾</button></th>
+              <th class="p-1.5"><button id="btn-ms-price_band" onclick="openPopover(event,'price_band','Price Range')" class="w-full text-left px-2 py-1 rounded border border-[var(--border)] bg-[var(--card)] font-mono text-[11px] truncate">All ▾</button></th>
+              <th class="p-1.5"><button id="btn-ms-fmv_band" onclick="openPopover(event,'fmv_band','Full Price (FMV) Range')" class="w-full text-left px-2 py-1 rounded border border-[var(--border)] bg-[var(--card)] font-mono text-[11px] truncate">All ▾</button></th>
+              <th class="p-1.5"><button id="btn-ms-tier" onclick="openPopover(event,'tier','Tier (Auction > SO > Freehold > Flat)')" class="w-full text-left px-2 py-1 rounded border border-[var(--border)] bg-[var(--card)] text-[11px] truncate">All ▾</button></th>
+              <th class="p-1.5"><button id="btn-ms-mechanism" onclick="openPopover(event,'mechanism','Mechanism')" class="w-full text-left px-2 py-1 rounded border border-[var(--border)] bg-[var(--card)] text-[11px] truncate">All ▾</button></th>
+              <th class="p-1.5"><input id="f-rent-pct" oninput="scheduleRender()" placeholder="<=2.0" class="w-16 px-1.5 py-1 rounded border border-[var(--border)] bg-[var(--card)] font-mono text-[11px]" /></th>
+              <th class="p-1.5"><button id="btn-ms-lease_band" onclick="openPopover(event,'lease_band','Lease Range (Years)')" class="w-full text-left px-2 py-1 rounded border border-[var(--border)] bg-[var(--card)] font-mono text-[11px] truncate">All ▾</button></th>
+              <th class="p-1.5"><button id="btn-ms-mo_band" onclick="openPopover(event,'mo_band','Monthly Cost Range')" class="w-full text-left px-2 py-1 rounded border border-[var(--border)] bg-[var(--card)] font-mono text-[11px] truncate">All ▾</button></th>
+              <th class="p-1.5"><input id="f-score" oninput="scheduleRender()" placeholder=">=80" class="w-16 px-1.5 py-1 rounded border border-[var(--border)] bg-[var(--card)] font-mono text-[11px]" /></th>
+              <th class="p-1.5"><input id="f-date" oninput="scheduleRender()" placeholder="Reduced…" class="w-24 px-1.5 py-1 rounded border border-[var(--border)] bg-[var(--card)] font-mono text-[11px]" /></th>
+              <th class="p-1.5"><button id="btn-ms-status_label" onclick="openPopover(event,'status_label','Status')" class="w-full text-left px-2 py-1 rounded border border-[var(--border)] bg-[var(--card)] text-[11px] truncate">All ▾</button></th>
+              <th class="p-1.5"></th>
+            </tr>
+          </thead>
+          <tbody id="tbody"></tbody>
+        </table>
+      </div>
+
+      <!-- Bottom Pagination Bar -->
+      <div id="pager-bottom" class="bg-[var(--card)] border border-[var(--border)] rounded-xl px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs"></div>
+    </div>
+
+    <!-- TAB 2: LONDON CONNECTIVITY MAP EXPLORER (2 MODES) -->
+    <div id="panel-map" class="hidden space-y-3">
+      <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+        <div class="flex flex-wrap items-center gap-2">
+          <button id="map-mode-preferred" onclick="setMapMode('preferred')" class="px-3 py-1.5 rounded-lg font-bold bg-[var(--primary)] text-[var(--primary-foreground)]">★ Preferred Areas</button>
+          <button id="map-mode-all" onclick="setMapMode('all')" class="px-3 py-1.5 rounded-lg font-semibold border border-[var(--border)] bg-[var(--background)]">🧭 Explore All London</button>
+          <button id="map-mode-areas" onclick="setMapMode('areas')" class="px-3 py-1.5 rounded-lg font-semibold border border-[var(--border)] bg-[var(--background)]">🗺️ Areas &amp; Rules</button>
+          <select id="map-area-metric" onchange="renderMapLayer()" class="hidden px-2.5 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--background)] font-semibold">
+            <option value="status">Colour: Rule status (excluded / flex)</option>
+            <option value="visible">Colour: Visible flats</option>
+            <option value="monthly">Colour: Median all-in monthly</option>
+            <option value="work">Colour: Commute to work</option>
+            <option value="centre">Colour: Commute to centre</option>
+            <option value="affluence">Colour: Street affluence</option>
+            <option value="score">Colour: Median score</option>
+          </select>
+          <select id="map-dest-select" onchange="renderMapLayer()" class="px-2.5 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--background)] font-semibold">
+            <option value="work">Destination: Work</option>
+            <option value="centre">Destination: Fastest Central Hub</option>
+          </select>
+          <select id="map-travel-select" onchange="renderMapLayer()" class="px-2.5 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--background)] font-semibold">
+            <option value="best">Travel: Best Allowed (&lt;=1 bus)</option>
+            <option value="bike">Travel: 🚲 Bike Only</option>
+            <option value="rail">Travel: 🚇 Rail / Tube Only</option>
+          </select>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <span id="map-breadcrumb" class="font-mono text-[11px] text-[var(--muted-foreground)]">Preferred Areas View</span>
+          <button id="map-reset-drill" onclick="resetMapDrill()" class="hidden px-2.5 py-1 rounded border border-[var(--border)] bg-[var(--background)] font-semibold">← Back to Regions</button>
+          <button onclick="togglePrefEditor()" class="px-2.5 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--secondary)] font-semibold">⚙ Edit Areas / Overrides</button>
+        </div>
+      </div>
+
+      <div id="map-pref-editor" class="hidden bg-[var(--card)] border border-[var(--border)] rounded-xl p-3 text-xs space-y-2">
+        <div class="flex items-center justify-between">
+          <span class="font-bold">Preferred Areas &amp; Lifestyle Overrides (saved without recomputing listings)</span>
+          <button onclick="togglePrefEditor()" class="text-[var(--muted-foreground)]">✕</button>
+        </div>
+        <div id="map-pref-list" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2"></div>
+        <div class="flex flex-wrap items-center gap-2 pt-2 border-t border-[var(--border)]">
+          <input id="new-pref-label" placeholder="Area label (e.g. Islington)" class="px-2 py-1 rounded border border-[var(--border)] bg-[var(--background)]" />
+          <input id="new-pref-outcodes" placeholder="Outcodes (e.g. N1,N5)" class="px-2 py-1 rounded border border-[var(--border)] bg-[var(--background)] font-mono" />
+          <input id="new-pref-borough" placeholder="Borough (e.g. Islington)" class="px-2 py-1 rounded border border-[var(--border)] bg-[var(--background)]" />
+          <button onclick="addPreferredArea()" class="px-3 py-1 rounded bg-[var(--primary)] text-[var(--primary-foreground)] font-semibold">+ Add Area</button>
+        </div>
+      </div>
+
+      <div id="map-rules-editor" class="hidden bg-[var(--card)] border border-[var(--border)] rounded-xl p-3 text-xs space-y-2">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <span class="font-bold">🧩 Owner Rules (saved to <code>config/engine_config.json → owner_rules</code>; re-filters in seconds, no re-scrape)</span>
+          <span id="rules-status" class="font-mono text-[11px] text-[var(--muted-foreground)]"></span>
+        </div>
+        <div class="flex flex-wrap items-center gap-2 p-2 rounded-lg bg-[var(--background)] border border-[var(--border)]">
+          <input id="rules-quick-outcodes" placeholder="Outcodes, e.g. N17, N13, IG11" class="px-2 py-1 rounded border border-[var(--border)] bg-[var(--card)] font-mono w-64" />
+          <button onclick="quickAreaAction('exclude')" class="px-2.5 py-1 rounded bg-rose-600/80 text-white font-semibold">⛔ Exclude</button>
+          <button onclick="quickAreaAction('flex')" class="px-2.5 py-1 rounded bg-amber-500/80 text-black font-semibold">↔ Flex limits</button>
+          <button onclick="quickAreaAction('clear')" class="px-2.5 py-1 rounded border border-[var(--border)] font-semibold">↺ Clear</button>
+          <span class="text-[var(--muted-foreground)]">…or click any district on the map.</span>
+        </div>
+        <div id="rules-list" class="grid grid-cols-1 lg:grid-cols-2 gap-2"></div>
+        <div class="flex items-center gap-2 pt-1">
+          <button onclick="saveAllRules()" class="px-3 py-1.5 rounded bg-[var(--primary)] text-[var(--primary-foreground)] font-bold">💾 Save all rule edits</button>
+          <span class="text-[var(--muted-foreground)]">Every number (budgets, minutes, areas, prime conditions) is editable JSON — nothing is hard-coded.</span>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-4 gap-3">
+        <div class="lg:col-span-3 bg-[var(--card)] border border-[var(--border)] rounded-xl overflow-hidden">
+          <div id="london-map" style="height:560px;width:100%;background:#0f172a;"></div>
+          <div class="px-3 py-2 border-t border-[var(--border)] flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--muted-foreground)]">
+            <div id="map-legend" class="flex flex-wrap items-center gap-1.5"></div>
+            <div id="map-attribution">Powered by TfL Open Data · Map © OpenStreetMap contributors · Districts: Wikipedia (CC BY-SA), OS data © Crown copyright</div>
+          </div>
+        </div>
+        <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-3 text-xs space-y-2 overflow-y-auto" style="max-height:600px;">
+          <div class="font-bold text-sm" id="map-side-title">Baseline &amp; Areas</div>
+          <div id="map-baseline-card" class="p-2 rounded-lg bg-[var(--background)] border border-[var(--border)] text-[11px] space-y-1">Loading baseline…</div>
+          <div id="map-side-list" class="space-y-1.5"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- TAB 4: LEVEL-1 HARD FILTERS & SQLITE VAULT -->
+    <div id="panel-hard" class="hidden space-y-4">
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <!-- 1.1 Mandatory Hard Filters -->
+        <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 space-y-3 text-xs">
+          <div>
+            <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-[var(--primary)] text-[var(--primary-foreground)]">LEVEL 1.1 — MANDATORY HARD CAPS</span>
+            <h2 class="text-sm font-bold mt-1">Mandatory Property &amp; Price Boundaries</h2>
+            <p class="text-[var(--muted-foreground)]">Applied before rendering. Properties outside these bounds stay saved in SQLite so raising a cap (e.g. £550k → £600k SO Full Price) reveals them immediately without re-searching Rightmove.</p>
+          </div>
+          <div class="grid grid-cols-2 gap-3">
+            <label class="space-y-1">
+              <span class="font-semibold">Min Bedrooms</span>
+              <input id="hf-min-beds" type="number" class="w-full px-2.5 py-1.5 rounded border border-[var(--border)] bg-[var(--background)] font-mono" />
+            </label>
+            <label class="space-y-1">
+              <span class="font-semibold">Max Open-Market Price (£)</span>
+              <input id="hf-max-open" type="number" step="5000" class="w-full px-2.5 py-1.5 rounded border border-[var(--border)] bg-[var(--background)] font-mono" />
+            </label>
+            <label class="space-y-1">
+              <span class="font-semibold">Max SO Share Price (£)</span>
+              <input id="hf-max-so-share" type="number" step="5000" class="w-full px-2.5 py-1.5 rounded border border-[var(--border)] bg-[var(--background)] font-mono" />
+            </label>
+            <label class="space-y-1">
+              <span class="font-semibold">Max SO Full Market Value / FMV (£)</span>
+              <input id="hf-max-so-fmv" type="number" step="10000" class="w-full px-2.5 py-1.5 rounded border border-[var(--border)] bg-[var(--background)] font-mono" />
+            </label>
+          </div>
+        </div>
+
+        <!-- 1.2 Saved Preset Hard Filters -->
+        <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 space-y-3 text-xs">
+          <div>
+            <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-[var(--secondary)] text-[var(--secondary-foreground)]">LEVEL 1.2 — SAVED PRESET HARD FILTERS</span>
+            <h2 class="text-sm font-bold mt-1">Configured Pre-Render Exclusions</h2>
+            <p class="text-[var(--muted-foreground)]">Active presets applied before rendering HTML. Toggle anytime to include/exclude from the SQLite Vault.</p>
+          </div>
+          <div class="grid grid-cols-3 gap-3">
+            <label class="space-y-1">
+              <span class="font-semibold">Min Remaining Lease (Years)</span>
+              <input id="hf-min-lease" type="number" step="5" class="w-full px-2.5 py-1.5 rounded border border-[var(--border)] bg-[var(--background)] font-mono" />
+            </label>
+            <label class="space-y-1">
+              <span class="font-semibold">Max Days Since Added</span>
+              <input id="hf-max-days" type="number" placeholder="All dates" class="w-full px-2.5 py-1.5 rounded border border-[var(--border)] bg-[var(--background)] font-mono" />
+            </label>
+            <label class="space-y-1">
+              <span class="font-semibold">Vision Ex-Council Cutoff (%)</span>
+              <input id="hf-vision-thresh" type="number" min="35" max="95" step="2" class="w-full px-2.5 py-1.5 rounded border border-[var(--border)] bg-[var(--background)] font-mono" />
+            </label>
+          </div>
+          <div class="flex flex-wrap gap-3.5 pt-1">
+            <label class="flex items-center gap-1.5 cursor-pointer"><input id="hf-excl-vision" type="checkbox" /> <span class="text-rose-300 font-semibold">🏢 Exclude Outside Ugliness, Ex-Council &amp; Netted Balconies</span></label>
+            <label class="flex items-center gap-1.5 cursor-pointer"><input id="hf-excl-basement" type="checkbox" /> <span class="text-orange-300 font-semibold">⬇ Exclude Basement, Lower-Ground &amp; Sunken Patios</span></label>
+            <label class="flex items-center gap-1.5 cursor-pointer"><input id="hf-excl-ground" type="checkbox" /> <span class="text-amber-300 font-semibold">⬇ Exclude Ground-Floor Flats (Under 1st Floor)</span></label>
+            <label class="flex items-center gap-1.5 cursor-pointer"><input id="hf-excl-inside" type="checkbox" /> <span class="text-fuchsia-300 font-semibold">🚩 Exclude Inside Ugliness (Pipes / Damp / Shabby)</span></label>
+            <label class="flex items-center gap-1.5 cursor-pointer"><input id="hf-excl-kitchen" type="checkbox" /> <span class="text-yellow-300 font-semibold">🍳 Exclude Tiny Kitchens / Kitchenettes</span></label>
+            <label class="flex items-center gap-1.5 cursor-pointer"><input id="hf-excl-auction" type="checkbox" /> <span>Exclude Auctions</span></label>
+            <label class="flex items-center gap-1.5 cursor-pointer"><input id="hf-excl-age" type="checkbox" /> <span>Exclude Retirement / Over-55s</span></label>
+            <label class="flex items-center gap-1.5 cursor-pointer"><input id="hf-excl-cash" type="checkbox" /> <span>Exclude Cash-Buyers Only</span></label>
+          </div>
+          <div class="pt-2 flex items-center justify-between gap-2 border-t border-[var(--border)]">
+            <span id="save-msg" class="text-[11px] text-[var(--muted-foreground)]">Run <code>python3 -m src.v2.cli serve-backoffice</code> for 1-click live save, or edit <code>config/engine_config.json</code>.</span>
+            <button onclick="saveHardFilters()" class="px-4 py-2 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] font-bold">Save &amp; Re-Filter Vault</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 1.3 Buyer Financial & Mortgage Profile -->
+      <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 space-y-3 text-xs">
+        <div>
+          <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-[var(--secondary)] text-[var(--secondary-foreground)]">LEVEL 1.3 — MORTGAGE &amp; FINANCIAL ASSUMPTIONS</span>
+          <h2 class="text-sm font-bold mt-1">Mortgage Rate, Deposit &amp; Benchmark Rent</h2>
+          <p class="text-[var(--muted-foreground)]">Changing any value below and clicking <strong>Save &amp; Re-Filter Vault</strong> recalculates every flat's monthly mortgage payment, upfront cash, and score across all cached properties with zero re-scraping.</p>
+        </div>
+        <div class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
+          <label class="space-y-1">
+            <span class="font-semibold">Mortgage Rate (% p.a.)</span>
+            <input id="bf-rate" type="number" step="0.05" class="w-full px-2.5 py-1.5 rounded border border-[var(--border)] bg-[var(--background)] font-mono" />
+          </label>
+          <label class="space-y-1">
+            <span class="font-semibold">Mortgage Term (Yrs)</span>
+            <input id="bf-term" type="number" step="1" class="w-full px-2.5 py-1.5 rounded border border-[var(--border)] bg-[var(--background)] font-mono" />
+          </label>
+          <label class="space-y-1">
+            <span class="font-semibold">Max Mortgage (£)</span>
+            <input id="bf-max-mort" type="number" step="5000" class="w-full px-2.5 py-1.5 rounded border border-[var(--border)] bg-[var(--background)] font-mono" />
+          </label>
+          <label class="space-y-1">
+            <span class="font-semibold">Target Deposit (£)</span>
+            <input id="bf-deposit" type="number" step="1000" class="w-full px-2.5 py-1.5 rounded border border-[var(--border)] bg-[var(--background)] font-mono" />
+          </label>
+          <label class="space-y-1">
+            <span class="font-semibold">Min Deposit (%)</span>
+            <input id="bf-min-dep-pct" type="number" step="1" class="w-full px-2.5 py-1.5 rounded border border-[var(--border)] bg-[var(--background)] font-mono" />
+          </label>
+          <label class="space-y-1">
+            <span class="font-semibold">Benchmark Rent (£/mo)</span>
+            <input id="bf-rent" type="number" step="50" class="w-full px-2.5 py-1.5 rounded border border-[var(--border)] bg-[var(--background)] font-mono" />
+          </label>
+        </div>
+      </div>
+
+      <!-- SQLite Vault Breakdown Table -->
+      <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 space-y-2 text-xs">
+        <h3 class="text-sm font-bold">SQLite Property Vault Breakdown (<span id="vault-total-heading">0</span> Total Cached Listings)</h3>
+        <p class="text-[var(--muted-foreground)]">Every discovered flat is stored with full attributes so relaxing a Hard Filter promotes matching flats immediately without re-scraping Rightmove, and re-scans skip unchanged prices automatically.</p>
+        <table class="w-full text-left border-collapse text-xs mt-2">
+          <thead>
+            <tr class="border-b border-[var(--border)] text-[var(--muted-foreground)]">
+              <th class="p-2">Visibility Bucket</th>
+              <th class="p-2">Filter / Stage Code</th>
+              <th class="p-2">Cached Count</th>
+              <th class="p-2">Sent to Explorer HTML?</th>
+            </tr>
+          </thead>
+          <tbody id="vault-tbody"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- TAB: VISION ACTIVE-LEARNING TRAINER (EX-COUNCIL & NETTED BALCONIES) -->
+    <div id="panel-vision" class="hidden space-y-3">
+      <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 flex flex-wrap items-center justify-between gap-3 text-xs">
+        <div class="space-y-1">
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 font-mono font-bold">4-Head CLIP ViT-B/32 + Instant Auto-Save</span>
+            <span id="vis-kpi-line" class="font-mono text-[var(--muted-foreground)]">Loading vision engine status…</span>
+          </div>
+          <p class="text-[var(--muted-foreground)]"><strong>Every photo click auto-saves immediately to SQLite!</strong> Click a photo (5-step cycle) or use the 1-click mini-buttons below any photo: <span class="text-rose-300 font-semibold">🏢 Out Ugly/Council</span> · <span class="text-orange-300 font-semibold">⬇ Bsmt/GF/Netted</span> · <span class="text-fuchsia-300 font-semibold">🚩 Inside Ugly</span> · <span class="text-yellow-300 font-semibold">🍳 Tiny Kitchen</span>. Press <code>Space</code> if all photos look good, or <code>→</code> / <code>Next 16</code> anytime without losing tags!</p>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <select id="vis-mode-select" onchange="loadNextFreshVisionBatch()" class="px-2.5 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--background)] font-semibold">
+            <option value="mixed">🎯 Smart Mix (All Heads + 50/50 Boundary + Top Flats)</option>
+            <option value="excluded">🛡️ Review Auto-Excluded by CLIP (High Score First — Approve Good Ones!)</option>
+            <option value="suspects">🏢 Outside Ugliness &amp; Ex-Council First</option>
+            <option value="netting">🕸️ Netted Balconies First</option>
+            <option value="sunken">⬇ Under 1st Floor / Sunken Patios First</option>
+            <option value="condition">🚩 Inside Ugliness / Open Pipes First</option>
+            <option value="kitchen">🍳 Tiny Kitchen Suspects First</option>
+            <option value="roof">📐 Roof / Tilted Velux Windows First</option>
+            <option value="boundary">⚖️ 50/50 Tricky Boundary Cases</option>
+          </select>
+          <button onclick="forceVisionRetrain()" id="btn-vis-retrain" class="px-3 py-1.5 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] font-bold">⚡ Retrain All 4 Heads &amp; Refresh (&lt;0.25s)</button>
+          <button onclick="loadNextFreshVisionBatch()" class="px-2.5 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--secondary)] hover:bg-slate-600 font-semibold">↻ Next 16 Fresh Cards</button>
+        </div>
+      </div>
+
+      <div id="vis-card-stage" class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-5 text-xs space-y-4">
+        <div class="text-center py-8 text-[var(--muted-foreground)] font-mono">Loading exterior &amp; balcony photos…</div>
+      </div>
+    </div>
+
+    <!-- High-Res Multi-Photo Lightbox Modal -->
+    <div id="gallery-modal" class="hidden fixed inset-0 z-50 bg-black/85 flex items-center justify-center p-4" onclick="if(event.target.id==='gallery-modal')closeGalleryLightbox()">
+      <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl shadow-2xl w-full max-w-5xl p-4 space-y-3 text-xs">
+        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] pb-2">
+          <div>
+            <h3 id="gal-title" class="text-sm font-bold">Property Photos</h3>
+            <p id="gal-sub" class="text-[11px] text-[var(--muted-foreground)] font-mono"></p>
+          </div>
+          <div class="flex items-center gap-2">
+            <button id="gal-tab-photos" onclick="setGalleryMode('photos')" class="px-2.5 py-1 rounded bg-[var(--primary)] text-[var(--primary-foreground)] font-bold">Photos</button>
+            <button id="gal-tab-fp" onclick="setGalleryMode('floorplans')" class="hidden px-2.5 py-1 rounded border border-[var(--border)] bg-[var(--background)] font-semibold">Floorplan</button>
+            <a id="gal-detail-link" href="#" target="_blank" class="px-2.5 py-1 rounded border border-[var(--border)] bg-[var(--secondary)] font-semibold">Full Detail Page ↗</a>
+            <button onclick="closeGalleryLightbox()" class="px-2.5 py-1 rounded border border-[var(--border)] hover:bg-red-500/20 font-bold">✕</button>
+          </div>
+        </div>
+        <div class="relative flex items-center justify-center bg-black/60 rounded-lg min-h-[360px] max-h-[72vh] overflow-hidden">
+          <button onclick="stepGallery(-1)" class="absolute left-3 z-10 px-3 py-2 rounded-full bg-black/70 hover:bg-black text-white font-bold text-base select-none">←</button>
+          <img id="gal-main-img" src="" class="max-h-[70vh] max-w-full object-contain" alt="Property photo" />
+          <button onclick="stepGallery(1)" class="absolute right-3 z-10 px-3 py-2 rounded-full bg-black/70 hover:bg-black text-white font-bold text-base select-none">→</button>
+        </div>
+        <div class="flex items-center justify-between text-[11px] text-[var(--muted-foreground)] font-mono">
+          <span id="gal-counter">Photo 1 of 1</span>
+          <span id="gal-caption" class="truncate max-w-md"></span>
+          <span>Use ← / → arrow keys or click thumbnails below</span>
+        </div>
+        <div id="gal-thumbs" class="flex items-center gap-2 overflow-x-auto pb-1"></div>
+      </div>
+    </div>
+
+    <!-- TAB 2: ENQUIRIES & NOTES CRM -->
+    <div id="panel-enquiries" class="hidden space-y-3">
+      <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-3 space-y-2.5 text-xs">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 class="text-sm font-bold">✉ Enquiries &amp; Shortlist Tracker</h2>
+            <p class="text-[var(--muted-foreground)]">Track calls, emails, viewings, offers, competing-offer alerts, and chronological notes for every flat you've shortlisted or enquired on.</p>
+          </div>
+          <span id="enq-summary-count" class="px-2.5 py-1 rounded bg-[var(--secondary)] font-mono font-bold">0 tracked</span>
+        </div>
+        <div id="enq-stage-pills" class="flex flex-wrap items-center gap-1.5"></div>
+      </div>
+      <div id="enq-cards" class="space-y-3"></div>
+    </div>
+
+    <!-- Enquiry & Note Modal Drawer -->
+    <div id="enquiry-modal" class="hidden fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4" onclick="if(event.target.id==='enquiry-modal')closeEnquiryModal()">
+      <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl shadow-2xl w-full max-w-lg p-4 space-y-3 text-xs max-h-[90vh] overflow-y-auto">
+        <div class="flex items-center justify-between border-b border-[var(--border)] pb-2">
+          <div>
+            <h3 class="text-sm font-bold">✉ Enquiry Stage &amp; Notes</h3>
+            <p id="em-prop-title" class="text-[11px] text-[var(--muted-foreground)] font-medium"></p>
+          </div>
+          <button onclick="closeEnquiryModal()" class="px-2 py-1 rounded border border-[var(--border)] hover:bg-red-500/20 font-bold">✕</button>
+        </div>
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+          <label class="space-y-1">
+            <span class="font-semibold">Enquiry Stage</span>
+            <select id="em-stage" class="w-full px-2.5 py-1.5 rounded border border-[var(--border)] bg-[var(--background)] font-semibold"></select>
+          </label>
+          <label class="space-y-1 flex flex-col justify-end">
+            <span class="flex items-center gap-2 px-2.5 py-1.5 rounded border border-amber-500/40 bg-amber-500/10 text-amber-300 font-semibold cursor-pointer">
+              <input id="em-competing" type="checkbox" />
+              <span>⚠ Competing Offer / Under Offer Elsewhere</span>
+            </span>
+          </label>
+          <label class="space-y-1">
+            <span class="font-semibold">Viewing Date / Time (optional)</span>
+            <input id="em-viewing" type="text" placeholder="e.g. Sat 28 Nov 11:00" class="w-full px-2.5 py-1.5 rounded border border-[var(--border)] bg-[var(--background)] font-mono" />
+          </label>
+          <label class="space-y-1">
+            <span class="font-semibold">Your Offer £ (optional)</span>
+            <input id="em-offer" type="number" step="500" placeholder="e.g. 220000" class="w-full px-2.5 py-1.5 rounded border border-[var(--border)] bg-[var(--background)] font-mono" />
+          </label>
+          <label class="space-y-1">
+            <span class="font-semibold">Agent Name / Branch (optional)</span>
+            <input id="em-agent-name" type="text" placeholder="e.g. Sarah @ Foxtons" class="w-full px-2.5 py-1.5 rounded border border-[var(--border)] bg-[var(--background)]" />
+          </label>
+          <label class="space-y-1">
+            <span class="font-semibold">Agent Phone (optional)</span>
+            <input id="em-agent-phone" type="text" placeholder="e.g. 020 7946 0123" class="w-full px-2.5 py-1.5 rounded border border-[var(--border)] bg-[var(--background)] font-mono" />
+          </label>
+        </div>
+        <label class="space-y-1 block">
+          <span class="font-semibold">Add Timestamped Note (appends to history — never overwrites)</span>
+          <textarea id="em-note" rows="3" placeholder="e.g. Called agent; someone already submitted an offer. Waiting to hear if seller accepts…" class="w-full px-2.5 py-2 rounded-lg border border-[var(--border)] bg-[var(--background)] text-xs"></textarea>
+        </label>
+        <div class="flex items-center justify-between gap-2 pt-1">
+          <span id="em-status-msg" class="text-[11px] text-[var(--muted-foreground)]"></span>
+          <div class="flex items-center gap-2">
+            <button onclick="closeEnquiryModal()" class="px-3 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--background)] font-semibold">Cancel</button>
+            <button onclick="saveEnquiryModal()" class="px-4 py-1.5 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] font-bold">Save Enquiry &amp; Note</button>
+          </div>
+        </div>
+        <div class="border-t border-[var(--border)] pt-2 space-y-1.5">
+          <div class="font-semibold text-[var(--muted-foreground)]">Previous Notes Timeline</div>
+          <div id="em-history" class="space-y-1.5 max-h-40 overflow-y-auto"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Action Confirm Modal (Fav / Remove with Optional Reason + Cancel) -->
+    <div id="action-modal" class="hidden fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
+      <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl shadow-2xl w-full max-w-md p-4 space-y-3 text-xs">
+        <div class="flex items-center justify-between border-b border-[var(--border)] pb-2">
+          <h3 id="modal-title" class="text-sm font-bold">Confirm Action</h3>
+          <button onclick="closeActionModal()" class="text-[var(--muted-foreground)] hover:text-[var(--foreground)]">✕</button>
+        </div>
+        <p id="modal-prop" class="text-[var(--muted-foreground)] font-medium"></p>
+        <div class="space-y-1">
+          <label id="modal-reason-lbl" class="font-semibold block">Why? (optional — you can leave this blank)</label>
+          <input id="modal-reason" type="text" placeholder="Optional note…" class="w-full px-2.5 py-2 rounded-lg border border-[var(--border)] bg-[var(--background)] text-xs" />
+        </div>
+        <div class="flex flex-wrap items-center justify-end gap-2 pt-2">
+          <button onclick="closeActionModal()" class="px-3 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--background)] font-semibold">Cancel</button>
+          <button id="modal-reject-bldg-btn" onclick="confirmRejectBuildingModal()" class="hidden px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-bold">✕ Reject All in Building</button>
+          <button id="modal-confirm-btn" onclick="confirmActionModal()" class="px-4 py-1.5 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] font-bold">Confirm</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    let ITEMS = [];
+    let ENQUIRY_STAGES = [];
+    let STAGE_MAP = {};
+    let ACTIVE_CONFIG = {};
+    let VAULT_BREAKDOWN = [];
+    let TOTAL_IN_VAULT = 0;
+    function ruleBadges(it) {
+      const notes = it.rule_notes || [];
+      const style = { BUDGET: 'bg-rose-500/25 text-rose-200', PRIME: 'bg-emerald-500/25 text-emerald-200', WARN: 'bg-amber-500/30 text-amber-200', FLEX: 'bg-sky-500/25 text-sky-200' };
+      const icon = { BUDGET: '📉', PRIME: '💎', WARN: '⚠', FLEX: '↔' };
+      return notes.map(n => ` <span class="px-1.5 py-0.5 rounded font-mono text-[9px] font-bold ${style[n.kind] || 'bg-slate-600/40'}" title="${escHtml(n.text || '')}">${icon[n.kind] || '•'} ${n.kind === 'BUDGET' ? (n.delta > 0 ? '+' : '') + Number(n.delta).toFixed(1) + ' budget' : (n.kind === 'PRIME' ? 'Prime' : (n.kind === 'WARN' ? 'Pinned' : 'Flex'))}</span>`).join('');
+    }
+
+    function escHtml(s) {
+      return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+    }
+    let activeEnqFilter = 'ALL';
+    let modalEnqPid = null;
+    const LOCAL_DEC_KEY = 'pf_v23_local_decisions';
+    let localDecisions = {};
+    try { localDecisions = JSON.parse(localStorage.getItem(LOCAL_DEC_KEY) || '{}'); } catch (_) {}
+    let pendingAction = null;
+    let isLiveServer = false;
+    const MULTI_COLS = ['platform', 'postcode', 'area', 'borough', 'nearest_station', 'beds_type', 'price_band', 'fmv_band', 'tier', 'mechanism', 'lease_band', 'mo_band', 'status_label', 'bypassed_filter_label'];
+    let activeProfile = 'score_overall';
+    function switchProfile() {
+      activeProfile = document.getElementById('profile-select').value;
+      ITEMS.forEach(it => { it.score = it[activeProfile]; });
+      const lrbEl = document.getElementById('low-rent-bypass-count');
+      if (lrbEl) lrbEl.textContent = String(ITEMS.filter(x => x.is_low_rent_bypass).length);
+      render();
+    }
+    const selectedSets = {};
+    const excludeModes = {};
+    MULTI_COLS.forEach(c => { selectedSets[c] = new Set(); excludeModes[c] = false; });
+
+    let activeCol = null;
+    let sortKey = 'score';
+    let sortDir = -1;
+
+    function switchTab(tab) {
+      const tabs = ['explorer', 'vision', 'map', 'enquiries', 'hard'];
+      tabs.forEach(t => {
+        const active = (t === tab);
+        document.getElementById('panel-' + t)?.classList.toggle('hidden', !active);
+        const btn = document.getElementById('tab-btn-' + t);
+        if (btn) {
+          btn.className = active
+            ? 'px-3 py-1.5 rounded-lg font-bold border border-[var(--primary)] bg-[var(--secondary)] text-[var(--secondary-foreground)]'
+            : (t === 'vision'
+              ? 'px-3 py-1.5 rounded-lg font-semibold border border-amber-500/50 bg-amber-500/10 text-amber-300'
+              : 'px-3 py-1.5 rounded-lg font-semibold border border-[var(--border)] bg-[var(--background)]');
+        }
+      });
+      if (tab === 'enquiries') renderEnquiriesTab();
+      if (tab === 'map') initAndRenderMap();
+      if (tab === 'vision') loadVisionBatch();
+    }
+
+    function fmtTs(iso) {
+      if (!iso) return '';
+      return String(iso).replace('T', ' ').slice(0, 16);
+    }
+
+    function getTrackedItems() {
+      return ITEMS.filter(it => {
+        const loc = localDecisions[it.pid];
+        const isFav = loc ? loc.action === 'FAVOURITE' : (it.status_kind === 'FAVOURITE' || it.status_kind === 'INTERESTED' || it.status_kind === 'RESEARCH');
+        return Boolean(it.enquiry) || (it.notes && it.notes.length > 0) || isFav;
+      });
+    }
+
+    function updateEnqTabBadge() {
+      const el = document.getElementById('enq-tab-count');
+      if (el) el.textContent = String(getTrackedItems().length);
+    }
+
+    function openEnquiryModal(pid) {
+      const it = ITEMS.find(x => x.pid === pid);
+      if (!it) return;
+      modalEnqPid = pid;
+      document.getElementById('em-prop-title').textContent = `#${it.pid} — ${it.address} (£${it.price.toLocaleString()})`;
+      const sel = document.getElementById('em-stage');
+      sel.innerHTML = ENQUIRY_STAGES.map(s => `<option value="${s.code}">${s.label}</option>`).join('');
+      const enq = it.enquiry || {};
+      sel.value = enq.enquiry_stage || 'ENQUIRED_CALLED';
+      document.getElementById('em-competing').checked = Boolean(enq.has_competing_offer);
+      document.getElementById('em-viewing').value = enq.viewing_at || '';
+      document.getElementById('em-offer').value = enq.offer_amount_gbp != null ? enq.offer_amount_gbp : '';
+      document.getElementById('em-agent-name').value = enq.agent_contact_name || '';
+      document.getElementById('em-agent-phone').value = enq.agent_contact_phone || '';
+      document.getElementById('em-note').value = '';
+      document.getElementById('em-status-msg').textContent = '';
+      const hist = document.getElementById('em-history');
+      const notes = it.notes || [];
+      hist.innerHTML = notes.length
+        ? notes.map(n => `<div class="p-2 rounded bg-[var(--background)] border border-[var(--border)]"><div class="flex justify-between text-[10px] text-[var(--muted-foreground)] font-mono"><span>${n.note_kind}</span><span>${fmtTs(n.created_at)}</span></div><div class="mt-0.5">${n.note_body}</div></div>`).join('')
+        : '<div class="text-[var(--muted-foreground)] italic">No notes logged yet.</div>';
+      document.getElementById('enquiry-modal').classList.remove('hidden');
+      document.getElementById('em-note').focus();
+    }
+
+    function closeEnquiryModal() {
+      document.getElementById('enquiry-modal').classList.add('hidden');
+      modalEnqPid = null;
+    }
+
+    async function saveEnquiryModal() {
+      if (!modalEnqPid) return;
+      const msg = document.getElementById('em-status-msg');
+      const payload = {
+        pid: modalEnqPid,
+        enquiry_stage: document.getElementById('em-stage').value,
+        has_competing_offer: document.getElementById('em-competing').checked,
+        viewing_at: document.getElementById('em-viewing').value.trim() || null,
+        offer_amount_gbp: document.getElementById('em-offer').value.trim() || null,
+        agent_contact_name: document.getElementById('em-agent-name').value.trim() || null,
+        agent_contact_phone: document.getElementById('em-agent-phone').value.trim() || null,
+        note_body: document.getElementById('em-note').value.trim() || null,
+      };
+      try {
+        msg.textContent = 'Saving to SQLite…';
+        const res = await fetch(API_BASE + '/api/enquiry', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) throw new Error(data.error || 'Save failed');
+        const it = ITEMS.find(x => x.pid === modalEnqPid);
+        if (it) {
+          it.enquiry = data.enquiry;
+          it.notes = data.notes || [];
+          if (data.enquiry) it.status_label = data.enquiry.stage_short;
+          if (it.notes.length) it.status_note = it.notes[0].note_body.slice(0, 90);
+          if (it.status_kind === 'ACTIVE') it.status_kind = 'FAVOURITE';
+        }
+        updateEnqTabBadge();
+        closeEnquiryModal();
+        render();
+        if (!document.getElementById('panel-enquiries').classList.contains('hidden')) renderEnquiriesTab();
+      } catch (err) {
+        msg.textContent = 'Error (is server running on :8766?): ' + err.message;
+      }
+    }
+
+    async function quickStageChange(pid, newStage) {
+      const it = ITEMS.find(x => x.pid === pid);
+      if (!it) return;
+      try {
+        const res = await fetch(API_BASE + '/api/enquiry', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ pid, enquiry_stage: newStage }),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) throw new Error(data.error || 'Failed');
+        it.enquiry = data.enquiry;
+        it.notes = data.notes || [];
+        if (data.enquiry) it.status_label = data.enquiry.stage_short;
+        updateEnqTabBadge();
+        render();
+        renderEnquiriesTab();
+      } catch (err) {
+        alert('Could not save stage: ' + err.message);
+      }
+    }
+
+    async function toggleCompetingOffer(pid) {
+      const it = ITEMS.find(x => x.pid === pid);
+      if (!it) return;
+      const curStage = (it.enquiry && it.enquiry.enquiry_stage) ? it.enquiry.enquiry_stage : 'SHORTLISTED';
+      const nextFlag = !(it.enquiry && it.enquiry.has_competing_offer);
+      try {
+        const res = await fetch(API_BASE + '/api/enquiry', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ pid, enquiry_stage: curStage, has_competing_offer: nextFlag }),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) throw new Error(data.error || 'Failed');
+        it.enquiry = data.enquiry;
+        it.notes = data.notes || [];
+        updateEnqTabBadge();
+        render();
+        renderEnquiriesTab();
+      } catch (err) {
+        alert('Could not toggle competing offer: ' + err.message);
+      }
+    }
+
+    async function quickAddNote(pid) {
+      const inp = document.getElementById('qnote-' + pid);
+      if (!inp) return;
+      const txt = inp.value.trim();
+      if (!txt) return;
+      try {
+        const res = await fetch(API_BASE + '/api/note', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ pid, note_body: txt }),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) throw new Error(data.error || 'Failed');
+        const it = ITEMS.find(x => x.pid === pid);
+        if (it) {
+          it.notes = data.notes || [];
+          if (it.notes.length) it.status_note = it.notes[0].note_body.slice(0, 90);
+        }
+        inp.value = '';
+        updateEnqTabBadge();
+        render();
+        renderEnquiriesTab();
+      } catch (err) {
+        alert('Could not save note: ' + err.message);
+      }
+    }
+
+    function renderEnquiriesTab() {
+      const tracked = getTrackedItems();
+      document.getElementById('enq-summary-count').textContent = `${tracked.length} tracked`;
+      const counts = { ALL: tracked.length, COMPETING: 0 };
+      ENQUIRY_STAGES.forEach(s => counts[s.code] = 0);
+      tracked.forEach(it => {
+        const st = (it.enquiry && it.enquiry.enquiry_stage) ? it.enquiry.enquiry_stage : 'SHORTLISTED';
+        counts[st] = (counts[st] || 0) + 1;
+        if (it.enquiry && it.enquiry.has_competing_offer) counts.COMPETING += 1;
+      });
+
+      const pillsEl = document.getElementById('enq-stage-pills');
+      const pillDefs = [
+        { code: 'ALL', label: `All (${counts.ALL})` },
+        ...ENQUIRY_STAGES.map(s => ({ code: s.code, label: `${s.short} (${counts[s.code] || 0})` })),
+        { code: 'COMPETING', label: `⚠ Competing Offer (${counts.COMPETING})` },
+      ];
+      pillsEl.innerHTML = pillDefs.map(p => {
+        const active = (activeEnqFilter === p.code);
+        const cls = active
+          ? 'px-2.5 py-1 rounded-full bg-[var(--primary)] text-[var(--primary-foreground)] font-bold'
+          : 'px-2.5 py-1 rounded-full border border-[var(--border)] bg-[var(--background)] hover:bg-[var(--secondary)] font-semibold';
+        return `<button onclick="activeEnqFilter='${p.code}';renderEnquiriesTab()" class="${cls}">${p.label}</button>`;
+      }).join('');
+
+      const filtered = tracked.filter(it => {
+        const st = (it.enquiry && it.enquiry.enquiry_stage) ? it.enquiry.enquiry_stage : 'SHORTLISTED';
+        if (activeEnqFilter === 'ALL') return true;
+        if (activeEnqFilter === 'COMPETING') return Boolean(it.enquiry && it.enquiry.has_competing_offer);
+        return st === activeEnqFilter;
+      });
+
+      const cardsEl = document.getElementById('enq-cards');
+      if (!filtered.length) {
+        cardsEl.innerHTML = `<div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-8 text-center text-xs text-[var(--muted-foreground)]">No properties in this stage yet. Click <strong>📝</strong> on any flat in the Explorer tab to log a call, email, or note.</div>`;
+        return;
+      }
+
+      cardsEl.innerHTML = filtered.map(it => {
+        const enq = it.enquiry || { enquiry_stage: 'SHORTLISTED', has_competing_offer: false };
+        const notes = it.notes || [];
+        const detailUrl = './property.html?pid=' + encodeURIComponent(it.pid);
+        const stageOpts = ENQUIRY_STAGES.map(s => `<option value="${s.code}" ${s.code === enq.enquiry_stage ? 'selected' : ''}>${s.label}</option>`).join('');
+        const compBadge = enq.has_competing_offer
+          ? `<button onclick="toggleCompetingOffer('${it.pid}')" class="px-2 py-1 rounded bg-amber-500/20 border border-amber-400 text-amber-300 font-bold">⚠ Competing Offer</button>`
+          : `<button onclick="toggleCompetingOffer('${it.pid}')" class="px-2 py-1 rounded border border-[var(--border)] text-[var(--muted-foreground)] hover:text-amber-300">Flag Competing Offer</button>`;
+        const metaChips = [
+          it.agency_name ? `<span class="px-2 py-0.5 rounded bg-[var(--secondary)] font-mono">🏢 ${escHtml(it.agency_name)}</span>` : '',
+          enq.viewing_at ? `<span class="px-2 py-0.5 rounded bg-sky-500/20 text-sky-300 font-mono">📅 ${escHtml(enq.viewing_at)}</span>` : '',
+          enq.offer_amount_gbp != null ? `<span class="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 font-mono">💷 Offer £${Math.round(enq.offer_amount_gbp).toLocaleString()}</span>` : '',
+          enq.agent_contact_name ? `<span class="px-2 py-0.5 rounded bg-[var(--secondary)] font-mono">👤 ${escHtml(enq.agent_contact_name)}${enq.agent_contact_phone ? ' · ' + escHtml(enq.agent_contact_phone) : ''}</span>` : '',
+        ].filter(Boolean).join(' ');
+        const notesHtml = notes.slice(0, 4).map(n => `
+          <div class="p-2 rounded bg-[var(--background)] border border-[var(--border)] text-[11px]">
+            <span class="font-mono text-[10px] text-[var(--muted-foreground)] mr-2">${fmtTs(n.created_at)}</span>
+            <span>${escHtml(n.note_body)}</span>
+          </div>
+        `).join('');
+        return `
+          <div class="bg-[var(--card)] border ${enq.has_competing_offer ? 'border-amber-500/60' : 'border-[var(--border)]'} rounded-xl p-3.5 text-xs space-y-2.5">
+            <div class="flex flex-wrap items-start justify-between gap-3">
+              <div class="flex items-start gap-3">
+                ${it.image_url ? `<img src="${it.image_url}" class="w-24 h-16 object-cover rounded-lg border border-[var(--border)] shrink-0" />` : ''}
+                <div class="space-y-1">
+                  <div class="flex flex-wrap items-center gap-2">
+                    <a href="${detailUrl}" target="_blank" class="text-sm font-bold hover:underline">${escHtml(it.address)} ↗</a>
+                    <span class="font-mono text-[11px] text-[var(--muted-foreground)]">#${it.pid} · ${escHtml(it.postcode)} (${escHtml(it.borough)})</span>
+                  </div>
+                  <div class="flex flex-wrap items-center gap-3 font-mono text-[11px]">
+                    <span class="font-bold">£${it.price.toLocaleString()}</span>
+                    <span class="text-[var(--muted-foreground)]">${it.mechanism}</span>
+                    <span>${it.monthly_cost != null ? '£' + Math.round(it.monthly_cost).toLocaleString() + '/mo' : '—'}</span>
+                    <span class="text-sky-300 font-bold">Score ${it.score != null ? it.score.toFixed(1) : '—'}</span>
+                    <a href="${it.url}" target="_blank" class="underline text-[var(--muted-foreground)]">Rightmove ↗</a>
+                  </div>
+                  ${metaChips ? `<div class="flex flex-wrap gap-1.5 pt-0.5">${metaChips}</div>` : ''}
+                </div>
+              </div>
+              <div class="flex flex-wrap items-center gap-2">
+                <select onchange="quickStageChange('${it.pid}', this.value)" class="px-2.5 py-1.5 rounded-lg border border-[var(--primary)] bg-[var(--background)] font-bold text-xs">${stageOpts}</select>
+                ${compBadge}
+                <button onclick="openEnquiryModal('${it.pid}')" class="px-2.5 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--secondary)] font-semibold">Edit Details</button>
+              </div>
+            </div>
+            <div class="space-y-1.5">${notesHtml || '<div class="text-[11px] text-[var(--muted-foreground)] italic">No notes yet.</div>'}</div>
+            <div class="flex items-center gap-2 pt-1">
+              <input id="qnote-${it.pid}" onkeydown="if(event.key==='Enter')quickAddNote('${it.pid}')" type="text" placeholder="Quick note (press Enter to append)…" class="flex-1 px-2.5 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--background)] text-xs" />
+              <button onclick="quickAddNote('${it.pid}')" class="px-3 py-1.5 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] font-bold">+ Add Note</button>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function hydrateHardFilterForm() {
+      const r = ACTIVE_CONFIG.discovery_machine_rules || {};
+      document.getElementById('hf-min-beds').value = r.min_bedrooms ?? 1;
+      document.getElementById('hf-max-open').value = r.max_open_market_price_gbp ?? 375000;
+      document.getElementById('hf-max-so-share').value = r.max_so_share_price_gbp ?? 300000;
+      document.getElementById('hf-max-so-fmv').value = r.max_so_full_market_value_gbp ?? 550000;
+      document.getElementById('hf-min-lease').value = r.min_lease_years_hard_exclude ?? 100;
+      document.getElementById('hf-max-days').value = r.max_days_since_added ?? '';
+      document.getElementById('hf-vision-thresh').value = Math.round((r.vision_ex_council_prob_threshold ?? 0.72) * 100);
+      document.getElementById('hf-excl-vision').checked = (r.exclude_vision_ex_council !== false);
+      document.getElementById('hf-excl-basement').checked = Boolean(r.exclude_basement_and_lower_ground);
+      document.getElementById('hf-excl-ground').checked = Boolean(r.exclude_ground_floor);
+      document.getElementById('hf-excl-inside').checked = Boolean(r.exclude_vision_inside_ugly);
+      document.getElementById('hf-excl-kitchen').checked = Boolean(r.exclude_tiny_kitchen);
+      document.getElementById('hf-excl-auction').checked = Boolean(r.exclude_auctions);
+      document.getElementById('hf-excl-age').checked = Boolean(r.exclude_age_restricted);
+      document.getElementById('hf-excl-cash').checked = Boolean(r.exclude_cash_buyers_only);
+
+      const b = ACTIVE_CONFIG.buyer_financial_profile || {};
+      document.getElementById('bf-rate').value = b.interest_rate_annual_pct ?? 5.0;
+      document.getElementById('bf-term').value = b.mortgage_term_years ?? 25;
+      document.getElementById('bf-max-mort').value = b.working_max_mortgage_gbp ?? 315000;
+      document.getElementById('bf-deposit').value = b.target_deposit_gbp ?? 45000;
+      document.getElementById('bf-min-dep-pct').value = b.min_deposit_pct ?? 10.0;
+      document.getElementById('bf-rent').value = b.benchmark_market_rent_mid_gbp ?? 1950;
+
+      const vtb = document.getElementById('vault-tbody');
+      vtb.innerHTML = '';
+      VAULT_BREAKDOWN.forEach(row => {
+        const sent = row.effective_visibility_status === 'EVALUATED_SHORTLIST_CANDIDATE';
+        const tr = document.createElement('tr');
+        tr.className = 'border-b border-[var(--border)]';
+        tr.innerHTML = `
+          <td class="p-2 font-mono">${row.effective_visibility_status}</td>
+          <td class="p-2 font-mono font-semibold">${row.machine_filter_code}</td>
+          <td class="p-2 font-mono font-bold">${row.cnt}</td>
+          <td class="p-2 font-mono ${sent ? 'text-emerald-400 font-bold' : 'text-[var(--muted-foreground)]'}">${sent ? 'YES (Rendered)' : 'NO (Cached in SQLite Only)'}</td>
+        `;
+        vtb.appendChild(tr);
+      });
+    }
+
+    const API_BASE = location.protocol.startsWith('http') ? '' : 'http://127.0.0.1:8766';
+    async function checkLiveServer() {
+      try {
+        const res = await fetch(API_BASE + '/api/health');
+        if (res.ok) {
+          isLiveServer = true;
+          const badge = document.getElementById('server-status');
+          badge.textContent = 'Live Local Server Connected (SQLite Permanent Save)';
+          badge.className = 'px-2.5 py-0.5 rounded-full text-[11px] font-mono border border-emerald-500/40 text-emerald-400';
+          document.getElementById('save-msg').textContent = 'Connected to local SQLite Vault — clicking Save re-filters & reloads immediately.';
+        }
+      } catch (_) {}
+    }
+
+    async function saveHardFilters() {
+      const msg = document.getElementById('save-msg');
+      const updated = JSON.parse(JSON.stringify(ACTIVE_CONFIG));
+      const r = updated.discovery_machine_rules;
+      r.min_bedrooms = Number(document.getElementById('hf-min-beds').value || 1);
+      r.max_open_market_price_gbp = Number(document.getElementById('hf-max-open').value || 375000);
+      r.max_so_share_price_gbp = Number(document.getElementById('hf-max-so-share').value || 300000);
+      const fmvVal = document.getElementById('hf-max-so-fmv').value.trim();
+      r.max_so_full_market_value_gbp = fmvVal === '' ? null : Number(fmvVal);
+      const leaseVal = document.getElementById('hf-min-lease').value.trim();
+      r.min_lease_years_hard_exclude = leaseVal === '' ? null : Number(leaseVal);
+      const daysVal = document.getElementById('hf-max-days').value.trim();
+      r.max_days_since_added = daysVal === '' ? null : Number(daysVal);
+      const visPct = Number(document.getElementById('hf-vision-thresh').value || 72);
+      r.vision_ex_council_prob_threshold = Math.min(0.95, Math.max(0.35, visPct / 100.0));
+      r.exclude_vision_ex_council = document.getElementById('hf-excl-vision').checked;
+      r.exclude_basement_and_lower_ground = document.getElementById('hf-excl-basement').checked;
+      r.exclude_ground_floor = document.getElementById('hf-excl-ground').checked;
+      r.exclude_vision_inside_ugly = document.getElementById('hf-excl-inside').checked;
+      r.exclude_tiny_kitchen = document.getElementById('hf-excl-kitchen').checked;
+      r.exclude_auctions = document.getElementById('hf-excl-auction').checked;
+      r.exclude_age_restricted = document.getElementById('hf-excl-age').checked;
+      r.exclude_cash_buyers_only = document.getElementById('hf-excl-cash').checked;
+
+      const b = updated.buyer_financial_profile || (updated.buyer_financial_profile = {});
+      b.interest_rate_annual_pct = Number(document.getElementById('bf-rate').value || 5.0);
+      b.mortgage_term_years = Number(document.getElementById('bf-term').value || 25);
+      b.working_max_mortgage_gbp = Number(document.getElementById('bf-max-mort').value || 315000);
+      b.target_deposit_gbp = Number(document.getElementById('bf-deposit').value || 45000);
+      b.min_deposit_pct = Number(document.getElementById('bf-min-dep-pct').value || 10.0);
+      b.benchmark_market_rent_mid_gbp = Number(document.getElementById('bf-rent').value || 1950);
+
+      // Sync mandatory search channel URL bounds too
+      if (updated.search_channels && updated.search_channels.SHARED_OWNERSHIP) {
+        updated.search_channels.SHARED_OWNERSHIP.min_bedrooms = r.min_bedrooms;
+        updated.search_channels.SHARED_OWNERSHIP.max_price_gbp = r.max_so_share_price_gbp;
+      }
+      if (updated.search_channels && updated.search_channels.STANDARD_FLATS) {
+        updated.search_channels.STANDARD_FLATS.min_bedrooms = r.min_bedrooms;
+        updated.search_channels.STANDARD_FLATS.max_price_gbp = r.max_open_market_price_gbp;
+      }
+
+      try {
+        msg.textContent = 'Recomputing SQLite Vault & rebuilding HTML…';
+        const res = await fetch(API_BASE + '/api/config', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ config: updated, change_note: 'Updated Level-1 Hard Filters in Unified Control Center' })
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) throw new Error(data.error || 'Failed to save config');
+        location.reload();
+      } catch (err) {
+        msg.textContent = 'Start local server (`python3 -m src.v2.cli serve-backoffice`) to save from browser: ' + err.message;
+      }
+    }
+
+    function distinctValues(col) {
+      const s = new Set();
+      ITEMS.forEach(it => s.add(String(it[col] ?? '')));
+      return Array.from(s).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+    }
+
+    function openPopover(ev, col, title) {
+      ev.stopPropagation();
+      const pop = document.getElementById('ms-popover');
+      if (activeCol === col && !pop.classList.contains('hidden')) { closePopover(); return; }
+      activeCol = col;
+      document.getElementById('ms-title').textContent = title + ' (Multi-Select)';
+      document.getElementById('ms-search').value = '';
+      renderPopoverList();
+      const rect = ev.currentTarget.getBoundingClientRect();
+      pop.style.top = Math.min(window.innerHeight - 310, rect.bottom + 6) + 'px';
+      pop.style.left = Math.min(window.innerWidth - 270, Math.max(8, rect.left)) + 'px';
+      pop.classList.remove('hidden');
+    }
+
+    function closePopover() {
+      document.getElementById('ms-popover').classList.add('hidden');
+      activeCol = null;
+    }
+
+    document.addEventListener('click', (e) => {
+      const pop = document.getElementById('ms-popover');
+      if (!pop.classList.contains('hidden') && !pop.contains(e.target)) closePopover();
+    });
+
+    let popoverSortMode = 'az'; // 'az' | 'count_desc' | 'count_asc'
+    function togglePopoverCountSort() {
+      setPopoverSort(popoverSortMode === 'count_desc' ? 'count_asc' : 'count_desc');
+    }
+    function setPopoverSort(mode) {
+      popoverSortMode = mode;
+      const azBtn = document.getElementById('pop-srt-az');
+      const cntBtn = document.getElementById('pop-srt-count');
+      if (azBtn) {
+        azBtn.className = (popoverSortMode === 'az')
+          ? 'px-1.5 py-0.5 rounded bg-[var(--primary)] text-[var(--primary-foreground)] font-bold'
+          : 'px-1.5 py-0.5 rounded border border-[var(--border)] bg-[var(--background)]';
+      }
+      if (cntBtn) {
+        const isCnt = popoverSortMode.startsWith('count_');
+        cntBtn.textContent = popoverSortMode === 'count_desc' ? 'Count ↓' : (popoverSortMode === 'count_asc' ? 'Count ↑' : 'Count ↕');
+        cntBtn.className = isCnt
+          ? 'px-1.5 py-0.5 rounded bg-[var(--primary)] text-[var(--primary-foreground)] font-bold'
+          : 'px-1.5 py-0.5 rounded border border-[var(--border)] bg-[var(--background)]';
+      }
+      renderPopoverList();
+    }
+
+    function setPopoverExcludeMode(isExcl) {
+      if (!activeCol) return;
+      excludeModes[activeCol] = Boolean(isExcl);
+      renderPopoverList();
+      updateMultiBtnLabels();
+      render();
+    }
+
+    function renderPopoverList() {
+      if (!activeCol) return;
+      const isExcl = Boolean(excludeModes[activeCol]);
+      const incBtn = document.getElementById('pop-mode-inc');
+      const excBtn = document.getElementById('pop-mode-exc');
+      if (incBtn) {
+        incBtn.className = !isExcl
+          ? 'px-1.5 py-0.5 rounded bg-[var(--primary)] text-[var(--primary-foreground)] font-bold'
+          : 'px-1.5 py-0.5 rounded border border-[var(--border)] bg-[var(--background)]';
+      }
+      if (excBtn) {
+        excBtn.className = isExcl
+          ? 'px-1.5 py-0.5 rounded bg-red-500/80 text-white font-bold'
+          : 'px-1.5 py-0.5 rounded border border-[var(--border)] bg-[var(--background)]';
+      }
+      const isChildLoc = (activeCol === 'area' || activeCol === 'postcode');
+      const hasBoroughSel = selectedSets['borough'] && selectedSets['borough'].size > 0;
+      const pWrap = document.getElementById('ms-parent-wrap');
+      if (pWrap) pWrap.classList.toggle('hidden', !(isChildLoc && hasBoroughSel));
+      const followParent = isChildLoc && hasBoroughSel && document.getElementById('ms-follow-parent')?.checked;
+
+      const q = document.getElementById('ms-search').value.trim().toLowerCase();
+      const box = document.getElementById('ms-options');
+      const countMap = new Map();
+      const allowedSet = new Set();
+      ITEMS.forEach(it => {
+        if ((activeProfile === 'score_own_home' || activeProfile === 'score_overall') && it.tier === 'Auction' && activeCol !== 'tier' && selectedSets['tier'].size === 0) return;
+        if (followParent && !selectedSets['borough'].has(String(it.borough ?? ''))) return;
+        const k = String(it[activeCol] ?? '');
+        allowedSet.add(k);
+        countMap.set(k, (countMap.get(k) || 0) + 1);
+      });
+      const baseVals = followParent ? Array.from(allowedSet).sort((a, b) => a.localeCompare(b, undefined, { numeric: true })) : distinctValues(activeCol);
+      let entries = baseVals
+        .filter(v => !q || v.toLowerCase().includes(q))
+        .map(v => ({ val: v, cnt: countMap.get(v) || 0 }));
+
+      if (popoverSortMode === 'count_desc') {
+        entries.sort((a, b) => (b.cnt - a.cnt) || a.val.localeCompare(b.val, undefined, { numeric: true }));
+      } else if (popoverSortMode === 'count_asc') {
+        entries.sort((a, b) => (a.cnt - b.cnt) || a.val.localeCompare(b.val, undefined, { numeric: true }));
+      }
+
+      const sel = selectedSets[activeCol];
+      box.innerHTML = '';
+      entries.forEach(({ val: v, cnt }) => {
+        const checked = sel.size === 0 ? false : sel.has(v);
+        const lbl = document.createElement('label');
+        lbl.className = 'flex items-center justify-between gap-2 px-1.5 py-1 rounded hover:bg-[var(--secondary)] cursor-pointer';
+        lbl.innerHTML = `<span class="flex items-center gap-1.5 truncate"><input type="checkbox" ${checked ? 'checked' : ''} /> <span class="truncate">${v}</span></span><span class="font-mono text-[10px] text-[var(--muted-foreground)]">${cnt}</span>`;
+        lbl.querySelector('input').addEventListener('change', (ev) => {
+          if (ev.target.checked) sel.add(v); else sel.delete(v);
+          updateMultiBtnLabels();
+          render();
+        });
+        box.appendChild(lbl);
+      });
+    }
+
+    function selectAllPopover(all) {
+      if (!activeCol) return;
+      selectedSets[activeCol].clear();
+      if (all) distinctValues(activeCol).forEach(v => selectedSets[activeCol].add(v));
+      renderPopoverList();
+      updateMultiBtnLabels();
+      render();
+    }
+
+    function updateMultiBtnLabels() {
+      MULTI_COLS.forEach(col => {
+        const btn = document.getElementById('btn-ms-' + col);
+        if (!btn) return;
+        const sel = selectedSets[col];
+        const isExcl = Boolean(excludeModes[col]);
+        if (sel.size === 0) {
+          btn.textContent = col === 'bypassed_filter_label' ? '⚡ Bypass: All ▾' : 'All ▾';
+          btn.classList.remove('border-[var(--primary)]', 'border-red-500', 'text-red-300', 'font-bold');
+        } else if (isExcl) {
+          btn.textContent = `✕ Excl (${sel.size})`;
+          btn.classList.remove('border-[var(--primary)]');
+          btn.classList.add('border-red-500', 'text-red-300', 'font-bold');
+        } else {
+          const arr = Array.from(sel);
+          btn.classList.remove('border-red-500', 'text-red-300');
+          btn.textContent = (arr.length <= 2 ? arr.join(', ') : `${arr.length} selected`) + ' ▾';
+          btn.classList.add('border-[var(--primary)]', 'font-bold');
+        }
+      });
+    }
+
+    function matchNumExpr(val, expr) {
+      if (!expr) return true;
+      if (val == null || Number.isNaN(val)) return false;
+      const s = expr.replace(/[£,\s]/g, '');
+      let m;
+      if ((m = s.match(/^<=(\d+(?:\.\d+)?)$/))) return val <= Number(m[1]);
+      if ((m = s.match(/^<(\d+(?:\.\d+)?)$/))) return val < Number(m[1]);
+      if ((m = s.match(/^>=(\d+(?:\.\d+)?)$/))) return val >= Number(m[1]);
+      if ((m = s.match(/^>(\d+(?:\.\d+)?)$/))) return val > Number(m[1]);
+      if ((m = s.match(/^(\d+(?:\.\d+)?)-(\d+(?:\.\d+)?)$/))) return val >= Number(m[1]) && val <= Number(m[2]);
+      if ((m = s.match(/^(\d+(?:\.\d+)?)$/))) return val <= Number(m[1]);
+      return true;
+    }
+
+    function updateSortIndicators() {
+      ['price', 'full_price', 'mechanism', 'lease_yrs', 'monthly_cost', 'score', 'date_display', 'to_work_min', 'to_centre_min', 'walk_min', 'so_rent_pct'].forEach(k => {
+        const el = document.getElementById('srt-' + k);
+        if (!el) return;
+        el.textContent = (sortKey === k) ? (sortDir === 1 ? '▲' : '▼') : '↕';
+      });
+      const sel = document.getElementById('sort-select');
+      const v = sortKey + ':' + sortDir;
+      if ([...sel.options].some(o => o.value === v)) sel.value = v;
+    }
+
+    function applySortSelect() {
+      const [k, d] = document.getElementById('sort-select').value.split(':');
+      sortKey = k;
+      sortDir = Number(d);
+      updateSortIndicators();
+      render();
+    }
+
+    function toggleSort(k) {
+      if (sortKey === k) sortDir *= -1;
+      else { sortKey = k; sortDir = (k === 'score' || k === 'date_display' || k === 'lease_yrs') ? -1 : 1; }
+      updateSortIndicators();
+      render();
+    }
+
+    function clearAllFilters() {
+      ['f-pid','f-addr','f-work','f-centre','f-walk','f-rent-pct','f-score','f-date','f-min-inc-expr'].forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; });
+      const mio = document.getElementById('f-min-inc-only'); if (mio) mio.checked = false;
+      const hlrb = document.getElementById('f-hide-low-rent-bypass'); if (hlrb) hlrb.checked = false;
+      MULTI_COLS.forEach(c => { selectedSets[c].clear(); excludeModes[c] = false; });
+      updateMultiBtnLabels();
+      closePopover();
+      render();
+    }
+
+    let currentPage = 1;
+    let pageSize = 100;
+    let lastFilterSig = '';
+    let renderTimer = null;
+    const expandedBuildingGroups = new Set();
+
+    function buildingGroupInfo(it) {
+      const addr = String(it.address || '').trim();
+      let label = addr;
+      if (addr.includes('|')) {
+        label = addr.split('|')[0].trim();
+      } else {
+        label = addr.replace(/^(?:flat|apartment|apt|unit|plot)\s+[a-z0-9.\-]+\s*,?\s*/i, '').split(',')[0].trim();
+      }
+      const norm = label.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 28);
+      const oc = String(it.postcode || '').toUpperCase().trim();
+      return { key: `${oc}::${norm || it.pid}`, label: label || addr };
+    }
+
+    function toggleBuildingGroup(bKey) {
+      if (expandedBuildingGroups.has(bKey)) expandedBuildingGroups.delete(bKey);
+      else expandedBuildingGroups.add(bKey);
+      render(true);
+    }
+
+    function scheduleRender() {
+      if (renderTimer) clearTimeout(renderTimer);
+      renderTimer = setTimeout(() => { render(); }, 120);
+    }
+
+    function setPage(p) {
+      currentPage = Math.max(1, p);
+      render(true);
+    }
+
+    function setPageSize(sz) {
+      pageSize = Number(sz) || 100;
+      currentPage = 1;
+      render(true);
+    }
+
+    function renderPagerBars(totalItems, totalPages, startIdx, endIdx) {
+      const html = totalItems === 0
+        ? `<span class="text-[var(--muted-foreground)] font-mono">0 matching properties</span><span></span>`
+        : `
+          <div class="flex items-center gap-2 font-mono">
+            <span>Rows <strong>${startIdx + 1}–${endIdx}</strong> of <strong>${totalItems.toLocaleString()}</strong></span>
+            <span class="text-[var(--muted-foreground)]">·</span>
+            <label class="flex items-center gap-1 text-[var(--muted-foreground)]">
+              <span>Per page:</span>
+              <select onchange="setPageSize(this.value)" class="px-1.5 py-0.5 rounded border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)]">
+                ${[50, 100, 250, 500].map(n => `<option value="${n}" ${n === pageSize ? 'selected' : ''}>${n}</option>`).join('')}
+              </select>
+            </label>
+          </div>
+          <div class="flex items-center gap-1 font-mono">
+            <button onclick="setPage(1)" ${currentPage <= 1 ? 'disabled' : ''} class="px-2 py-1 rounded border border-[var(--border)] bg-[var(--background)] disabled:opacity-40 hover:bg-[var(--secondary)]">⟪ First</button>
+            <button onclick="setPage(${currentPage - 1})" ${currentPage <= 1 ? 'disabled' : ''} class="px-2.5 py-1 rounded border border-[var(--border)] bg-[var(--background)] disabled:opacity-40 hover:bg-[var(--secondary)]">← Prev</button>
+            <span class="px-2.5 py-1 rounded bg-[var(--secondary)] font-bold">Page ${currentPage} / ${totalPages}</span>
+            <button onclick="setPage(${currentPage + 1})" ${currentPage >= totalPages ? 'disabled' : ''} class="px-2.5 py-1 rounded border border-[var(--border)] bg-[var(--background)] disabled:opacity-40 hover:bg-[var(--secondary)]">Next →</button>
+            <button onclick="setPage(${totalPages})" ${currentPage >= totalPages ? 'disabled' : ''} class="px-2 py-1 rounded border border-[var(--border)] bg-[var(--background)] disabled:opacity-40 hover:bg-[var(--secondary)]">Last ⟫</button>
+          </div>
+        `;
+      const pt = document.getElementById('pager-top');
+      const pb = document.getElementById('pager-bottom');
+      if (pt) pt.innerHTML = html;
+      if (pb) pb.innerHTML = html;
+    }
+
+    function render(keepPage = false) {
+      const fp = document.getElementById('f-pid').value.trim().toLowerCase();
+      const fa = document.getElementById('f-addr').value.trim().toLowerCase();
+      const fwk = (document.getElementById('f-work')?.value || '').trim();
+      const fct = (document.getElementById('f-centre')?.value || '').trim();
+      const fwlk = (document.getElementById('f-walk')?.value || '').trim();
+      const frp = document.getElementById('f-rent-pct').value.trim();
+      const fsc = document.getElementById('f-score').value.trim();
+      const fd = document.getElementById('f-date').value.trim().toLowerCase();
+      const fMinInc = (document.getElementById('f-min-inc-expr')?.value || '').trim();
+      const fIncOnly = Boolean(document.getElementById('f-min-inc-only')?.checked);
+
+      function matchIncomeExpr(val, rawExpr, requireStated) {
+        if (!rawExpr) return true;
+        if (val == null) return !requireStated;
+        const normTok = (s) => {
+          const clean = String(s || '').trim().toLowerCase().replace(/[£,\s]/g, '');
+          const n = parseFloat(clean.replace(/k$/, ''));
+          if (Number.isNaN(n)) return null;
+          return (clean.endsWith('k') || n < 500) ? n * 1000 : n;
+        };
+        const ex = rawExpr.trim();
+        const mRange = ex.match(/^([£\d.,k\s]+)[-–]([£\d.,k\s]+)$/i);
+        if (mRange) {
+          const lo = normTok(mRange[1]), hi = normTok(mRange[2]);
+          if (lo != null && hi != null) return val >= lo && val <= hi;
+        }
+        const mOp = ex.match(/^(<=|>=|<|>|=)?\s*([£\d.,k\s]+)$/i);
+        if (mOp) {
+          const op = mOp[1] || '<=';
+          const t = normTok(mOp[2]);
+          if (t == null) return true;
+          if (op === '<=') return val <= t;
+          if (op === '<') return val < t;
+          if (op === '>=') return val >= t;
+          if (op === '>') return val > t;
+          return Math.abs(val - t) < 1;
+        }
+        return true;
+      }
+
+      const hideRem = Boolean(document.getElementById('f-hide-removed')?.checked);
+      const hideLowRentBypass = Boolean(document.getElementById('f-hide-low-rent-bypass')?.checked);
+      const filterSig = JSON.stringify([
+        activeProfile, sortKey, sortDir, hideRem, hideLowRentBypass, fp, fa, fwk, fct, fwlk, frp, fsc, fd, fMinInc, fIncOnly,
+        MULTI_COLS.map(c => [c, Boolean(excludeModes[c]), Array.from(selectedSets[c]).sort()])
+      ]);
+      if (!keepPage && filterSig !== lastFilterSig) {
+        currentPage = 1;
+      }
+      lastFilterSig = filterSig;
+
+      let list = ITEMS.filter(it => {
+        if ((activeProfile === 'score_own_home' || activeProfile === 'score_overall') && it.tier === 'Auction' && selectedSets['tier'].size === 0) return false;
+        if (hideLowRentBypass && it.is_low_rent_bypass) return false;
+        if (fp && !it.pid.toLowerCase().includes(fp)) return false;
+        if (fa) {
+          const addrLow = it.address.toLowerCase();
+          const terms = fa.split(',').map(t => t.trim()).filter(Boolean);
+          for (const term of terms) {
+            if (term.startsWith('-') && term.length > 1) {
+              if (addrLow.includes(term.slice(1).trim())) return false;
+            } else {
+              if (!addrLow.includes(term)) return false;
+            }
+          }
+        }
+        if (fwk && !matchNumExpr(it.to_work_min, fwk)) return false;
+        if (fct && !matchNumExpr(it.to_centre_min, fct)) return false;
+        if (fwlk && !matchNumExpr(it.walk_min, fwlk)) return false;
+        if (frp && !matchNumExpr(it.so_rent_pct, frp)) return false;
+        if (fsc && !matchNumExpr(it.score, fsc)) return false;
+        if (fd && !it.date_display.toLowerCase().includes(fd)) return false;
+        if (fIncOnly && !fMinInc && it.min_income_req_gbp == null) return false;
+        if (fMinInc && !matchIncomeExpr(it.min_income_req_gbp, fMinInc, fIncOnly)) return false;
+        for (const col of MULTI_COLS) {
+          const sel = selectedSets[col];
+          if (sel.size > 0) {
+            const hasVal = sel.has(String(it[col] ?? ''));
+            if (excludeModes[col] ? hasVal : !hasVal) return false;
+          }
+        }
+        return true;
+      });
+
+      const isRem = (it) => {
+        const loc = localDecisions[it.pid];
+        if (loc) return loc.action === 'REJECTED';
+        return it.status_kind === 'MANUALLY_REMOVED';
+      };
+
+      // Compute true London-wide Global Rank (#1 .. #N) for the active rating profile
+      const globalPool = ITEMS.filter(x => !((activeProfile === 'score_own_home' || activeProfile === 'score_overall') && x.tier === 'Auction'));
+      globalPool.sort((a, b) => {
+        const ra = isRem(a) ? 1 : 0, rb = isRem(b) ? 1 : 0;
+        if (ra !== rb) return ra - rb;
+        return ((b[activeProfile] ?? b.score ?? -1) - (a[activeProfile] ?? a.score ?? -1));
+      });
+      const globalRankByPid = new Map();
+      globalPool.forEach((x, idx) => globalRankByPid.set(x.pid, idx + 1));
+
+      if (hideRem) list = list.filter(it => !isRem(it));
+
+      list.sort((a, b) => {
+        const ra = isRem(a) ? 1 : 0, rb = isRem(b) ? 1 : 0;
+        if (ra !== rb) return ra - rb;
+        const va = a[sortKey], vb = b[sortKey];
+        if (typeof va === 'number' || typeof vb === 'number') return ((va ?? -1) - (vb ?? -1)) * sortDir;
+        return String(va ?? '').localeCompare(String(vb ?? '')) * sortDir;
+      });
+
+      const groupByBldg = Boolean(document.getElementById('f-group-bldg')?.checked);
+      let displayEntries = [];
+      if (groupByBldg) {
+        const grpMap = new Map();
+        for (const it of list) {
+          const bInfo = buildingGroupInfo(it);
+          if (!grpMap.has(bInfo.key)) grpMap.set(bInfo.key, { bInfo, members: [] });
+          grpMap.get(bInfo.key).members.push(it);
+        }
+        for (const g of grpMap.values()) {
+          displayEntries.push({ it: g.members[0], bKey: g.bInfo.key, bLabel: g.bInfo.label, sibCount: g.members.length - 1, isChild: false });
+          if (g.members.length > 1 && expandedBuildingGroups.has(g.bInfo.key)) {
+            for (let k = 1; k < g.members.length; k++) {
+              displayEntries.push({ it: g.members[k], bKey: g.bInfo.key, bLabel: g.bInfo.label, sibCount: 0, isChild: true });
+            }
+          }
+        }
+      } else {
+        displayEntries = list.map(it => ({ it, bKey: null, bLabel: '', sibCount: 0, isChild: false }));
+      }
+
+      const totalPages = Math.max(1, Math.ceil(displayEntries.length / pageSize));
+      if (currentPage > totalPages) currentPage = totalPages;
+      const startIdx = (currentPage - 1) * pageSize;
+      const endIdx = Math.min(displayEntries.length, startIdx + pageSize);
+      const pageSlice = displayEntries.slice(startIdx, endIdx);
+      renderPagerBars(displayEntries.length, totalPages, startIdx, endIdx);
+
+      const aucHidden = ((activeProfile === 'score_own_home' || activeProfile === 'score_overall') && selectedSets['tier'].size === 0)
+        ? ITEMS.filter(x => x.tier === 'Auction').length : 0;
+      document.getElementById('count-badge-right').textContent =
+        `Showing ${list.length.toLocaleString()} Active${groupByBldg ? ` (${displayEntries.length.toLocaleString()} bldgs)` : ''}${aucHidden ? ' (+' + aucHidden + ' Auctions in Wildcard)' : ''} | ${TOTAL_IN_VAULT.toLocaleString()} Searched in DB`;
+      const tb = document.getElementById('tbody');
+      tb.innerHTML = '';
+      const frag = document.createDocumentFragment();
+      const colorMap = {
+        FAVOURITE: 'text-amber-400 font-bold',
+        INTERESTED: 'text-sky-400 font-semibold',
+        RESEARCH: 'text-purple-400 font-semibold',
+        MANUALLY_REMOVED: 'text-red-400 font-semibold',
+        ACTIVE: 'text-emerald-400 font-mono'
+      };
+      pageSlice.forEach((entry, idxInSlice) => {
+        const it = entry.it;
+        const i = startIdx + idxInSlice;
+        const loc = localDecisions[it.pid];
+        const removed = isRem(it);
+        const tr = document.createElement('tr');
+        tr.className = 'border-b border-[var(--border)] ' + (removed ? 'opacity-55 ' : '') + (entry.isChild ? 'bg-slate-900/60' : '');
+        const bGroupPill = entry.sibCount > 0
+          ? ` <button onclick="toggleBuildingGroup('${entry.bKey.replace(/'/g, "\\'")}')" class="px-1.5 py-0.5 rounded bg-sky-500/20 hover:bg-sky-500/35 text-sky-300 border border-sky-500/40 font-mono text-[9px] font-bold">${expandedBuildingGroups.has(entry.bKey) ? '▾ Hide' : '🏢 +' + entry.sibCount + ' plots ▾'}</button>`
+          : (entry.isChild ? '<span class="text-sky-400 font-mono mr-1">↳</span>' : '');
+        const detailUrl = './property.html?pid=' + encodeURIComponent(it.pid);
+        const gRank = globalRankByPid.get(it.pid) ?? (i + 1);
+        const showFilterIdx = (gRank !== (i + 1));
+        const idxBadge = `<a href="${detailUrl}" target="_blank" title="London-Wide Rank #${gRank} (Filtered Row #${i + 1}) — Open Detail Page" class="px-2 py-0.5 rounded bg-[var(--secondary)] hover:bg-[var(--primary)] hover:text-[var(--primary-foreground)] font-mono font-bold inline-block transition whitespace-nowrap">#${gRank} ↗</a>${showFilterIdx ? `<div class="text-[9px] text-[var(--muted-foreground)] font-mono mt-0.5 text-center">(${i + 1})</div>` : ''}`;
+        const img = it.image_url
+          ? `<button onclick="openGalleryLightbox('${it.pid}')" title="Click to browse larger photos" class="block focus:outline-none group relative"><img src="${it.image_url}" class="w-16 h-11 object-cover rounded border border-[var(--border)] group-hover:border-[var(--primary)] transition" loading="lazy" /><span class="absolute bottom-0.5 right-0.5 bg-black/75 text-[9px] px-1 rounded text-white font-mono">🔍</span></button>`
+          : `<div class="w-16 h-11 rounded border border-[var(--border)] flex items-center justify-center text-[10px]">—</div>`;
+        const rentTag = it.rent_est ? `<div class="text-[10px] text-amber-400 font-mono">⚠ Rent est 2.75%</div>` : '';
+        const effKind = loc ? (loc.action === 'FAVOURITE' ? 'FAVOURITE' : (loc.action === 'REJECTED' ? 'MANUALLY_REMOVED' : 'ACTIVE')) : it.status_kind;
+        const effLabel = it.enquiry && !removed ? it.enquiry.stage_short : (loc ? (loc.action === 'FAVOURITE' ? '★ Favourite' : (loc.action === 'REJECTED' ? '✕ Manually Removed' : 'Active')) : it.status_label);
+        const effNote = (it.notes && it.notes.length) ? it.notes[0].note_body.slice(0, 70) : (loc ? (loc.reason || (loc.action === 'FAVOURITE' ? 'Marked favourite' : (loc.action === 'REJECTED' ? 'Manually disapproved' : 'Restored'))) : it.status_note);
+        const compPill = (it.enquiry && it.enquiry.has_competing_offer) ? ' <span class="px-1 py-0.5 rounded bg-amber-500/20 text-amber-300 font-mono text-[9px]">⚠ Offer</span>' : '';
+        const notePill = (it.notes && it.notes.length) ? ` <span class="px-1 py-0.5 rounded bg-sky-500/20 text-sky-300 font-mono text-[9px]">📝 ${it.notes.length}</span>` : '';
+        const statusCell = `<span class="${colorMap[effKind] || ''}">${escHtml(effLabel)}</span>${compPill}${notePill}<div class="text-[10px] text-[var(--muted-foreground)] truncate max-w-[160px]" title="${escHtml(effNote)}">${escHtml(effNote)}</div>`;
+        const actionCell = removed
+          ? `<div class="flex items-center gap-1"><button onclick="openEnquiryModal('${it.pid}')" title="Enquiry Stage & Notes" class="px-2 py-1 rounded border border-sky-500/40 text-sky-300 hover:bg-sky-500/10 font-bold">📝</button><button onclick="restoreItem('${it.pid}')" title="Restore Property" class="px-2 py-1 rounded border border-emerald-500/40 text-emerald-400 hover:bg-emerald-500/10 font-bold">↺</button></div>`
+          : `<div class="flex items-center gap-1"><button onclick="openActionModal('${it.pid}','FAVOURITE')" title="Mark Favourite" class="px-2 py-1 rounded border border-amber-500/40 text-amber-400 hover:bg-amber-500/10 font-bold">★</button><button onclick="openEnquiryModal('${it.pid}')" title="Enquiry Stage & Notes" class="px-2 py-1 rounded border border-sky-500/40 text-sky-300 hover:bg-sky-500/10 font-bold">📝</button><button onclick="openActionModal('${it.pid}','REJECTED')" title="Disapprove / Move to Bottom" class="px-2 py-1 rounded border border-red-500/40 text-red-400 hover:bg-red-500/10 font-bold">✕</button></div>`;
+        tr.innerHTML = `
+          <td class="p-2">${idxBadge}</td>
+          <td class="p-2">${img}</td>
+          <td class="p-2 font-mono text-[var(--muted-foreground)]">${it.pid}</td>
+          <td class="p-2 font-mono">${it.platform}${(it.also_on || []).map(a => ` <a href="${a.url}" target="_blank" title="Same physical flat also listed on ${escHtml(a.portal)} (#${escHtml(a.pid)})" class="px-1 py-0.5 rounded bg-teal-500/20 hover:bg-teal-500/35 text-teal-300 border border-teal-500/40 font-mono text-[9px] font-bold">🔗+${escHtml(a.portal)}</a>`).join('')}</td>
+          <td class="p-2">${bGroupPill}<a href="${it.url}" target="_blank" class="underline font-semibold">${escHtml(it.address)}</a>${it.is_low_rent_bypass ? ` <span class="px-1.5 py-0.5 rounded font-mono text-[9px] font-bold bg-amber-500/25 text-amber-200 border border-amber-400/50" title="Low-Rent (&lt;2.5%) Hard-Filter Bypass: ${escHtml(it.bypassed_filter)}">🔓 Bypass: ${escHtml(String(it.bypassed_filter || '').replace(/^EXCLUDED_/, '').replace(/^RULE:/, ''))}</span>` : ''}${it.max_income_cap_gbp != null && it.max_income_cap_gbp < 90000 ? ((it.max_income_adj_pts || 0) > 0 ? ` <span class="px-1.5 py-0.5 rounded font-mono text-[9px] font-bold ${it.max_income_cap_gbp <= 60000 ? 'bg-emerald-500/25 text-emerald-200 border border-emerald-400/40' : 'bg-teal-500/20 text-teal-200 border border-teal-400/30'}" title="Preferred Low-Competition S106 Max Income Cap: £${Math.round(it.max_income_cap_gbp).toLocaleString()} — disqualifies higher-earning households (+${it.max_income_adj_pts} pts boost)">${it.max_income_cap_gbp <= 60000 ? '🎯 S106 Cap' : '✨ S106 Cap'} £${(it.max_income_cap_gbp / 1000).toFixed(1)}k (+${it.max_income_adj_pts})</span>` : ` <span class="px-1.5 py-0.5 rounded font-mono text-[9px] font-bold bg-rose-600/30 text-rose-200" title="Strict S106 Max Income Cap (£${Math.round(it.max_income_cap_gbp).toLocaleString()}) below configured income (${it.max_income_adj_pts || 0} pts)">⚠️ Cap £${(it.max_income_cap_gbp / 1000).toFixed(1)}k</span>`) : ''}${it.min_income_req_gbp != null ? ` <span class="px-1.5 py-0.5 rounded font-mono text-[9px] font-bold ${it.min_income_req_gbp > 60000 ? 'bg-rose-500/25 text-rose-200' : (it.min_income_req_gbp > 56000 ? 'bg-amber-500/25 text-amber-200' : (it.min_income_req_gbp <= 52000 ? 'bg-emerald-500/25 text-emerald-200' : 'bg-slate-600/40 text-slate-200'))}" title="Explicit Minimum Income Requirement: £${Math.round(it.min_income_req_gbp).toLocaleString()} (score adj: ${(it.min_income_adj_pts || 0) > 0 ? '+' : ''}${it.min_income_adj_pts || 0} pts)">💰 Min £${(it.min_income_req_gbp / 1000).toFixed(1)}k${(it.min_income_adj_pts || 0) !== 0 ? ` (${(it.min_income_adj_pts || 0) > 0 ? '+' : ''}${it.min_income_adj_pts})` : ''}</span>` : ''}${ruleBadges(it)}${it.has_pool ? ' <span class="px-1.5 py-0.5 rounded bg-cyan-500/20 text-cyan-300 font-mono text-[10px]">🏊 Pool</span>' : ''}${it.needs_modernisation ? ` <span class="px-1.5 py-0.5 rounded bg-orange-500/25 text-orange-200 font-mono text-[9px]" title="Needs Modernisation (${escHtml(it.modernisation_reason || 'Turnkey Refurb')}): +£${(it.imputed_refurb_gbp||35000).toLocaleString()} cash CapEx + hassle penalty">🛠️ Mod +£${Math.round((it.imputed_refurb_gbp||35000)/1000)}k</span>` : ''}${it.has_sloped_roof ? ' <span class="px-1.5 py-0.5 rounded bg-indigo-500/25 text-indigo-200 font-mono text-[9px]" title="Attic / Sloped Roof / Tilted Velux Window (-8 pts)">📐 Roof/Velux</span>' : ''}${it.is_quirky_split ? ' <span class="px-1.5 py-0.5 rounded bg-purple-500/25 text-purple-200 font-mono text-[9px]" title="Split-level / quirky internal stairs (-6.5 pts)">🪜 Split-Level</span>' : ''}${it.vision_label === 'INTERIOR_PHOTOS_ONLY' ? ' <span class="px-1 py-0.5 rounded bg-slate-700/70 text-amber-300 font-mono text-[9px]" title="Agent uploaded interior photos only — no exterior shot found">⚠ No Ext Photo</span>' : (it.vision_label === 'KEEP_GOOD_BUILDING' ? ' <span class="px-1 py-0.5 rounded bg-emerald-500/20 text-emerald-300 font-mono text-[9px]">✓ Good Bldg</span>' : (it.vision_prob != null && it.vision_prob >= 0.48 ? ` <span class="px-1 py-0.5 rounded bg-amber-500/20 text-amber-300 font-mono text-[9px]" title="Outside Ugliness / Ex-Council prob: ${Math.round(it.vision_prob*100)}%">🏢 ${Math.round(it.vision_prob*100)}%?</span>` : ''))}${it.vision_cond_prob != null && it.vision_cond_prob >= 0.64 ? ` <span class="px-1 py-0.5 rounded bg-fuchsia-500/20 text-fuchsia-300 font-mono text-[9px]" title="Inside Ugliness / Exposed Boiler Pipes / Quirky Bathroom: ${Math.round(it.vision_cond_prob*100)}%">🚩 In ${Math.round(it.vision_cond_prob*100)}%</span>` : ''}${it.vision_kitchen_prob != null && it.vision_kitchen_prob >= 0.58 ? ` <span class="px-1 py-0.5 rounded bg-yellow-500/20 text-yellow-300 font-mono text-[9px]" title="Small/Cramped Kitchen prob: ${Math.round(it.vision_kitchen_prob*100)}%">🍳 Kit ${Math.round(it.vision_kitchen_prob*100)}%</span>` : ''}</td>
+          <td class="p-2 font-mono font-semibold">${it.postcode}</td>
+          <td class="p-2">${escHtml(it.area)}${it.affluence != null ? `<div class="font-mono text-[10px] mt-0.5 ${it.affluence >= 72 ? 'text-emerald-400 font-semibold' : (it.affluence >= 55 ? 'text-sky-300' : (it.affluence < 45 ? 'text-amber-400' : 'text-[var(--muted-foreground)]'))}" title="Pure Affluence Score: ${it.affluence}/100 (Street LSOA21: ${it.lsoa_affluence != null ? it.lsoa_affluence : '—'})">Affl ${Math.round(it.affluence)}</div>` : ''}</td>
+          <td class="p-2 font-semibold">${it.borough}</td>
+          <td class="p-2 font-mono text-[11px]" title="${escHtml(it.to_work_label || '')} (${escHtml(it.route_provenance || 'UNKNOWN_ROUTE')})">
+            ${it.to_work_min != null ? `<span class="px-1.5 py-0.5 rounded font-bold text-white" style="background:${commuteShade(it.to_work_min,'work')}">${it.to_work_min}m</span>${it.delta_work_vs_now != null ? `<div class="text-[10px] ${it.delta_work_vs_now <= 0 ? 'text-emerald-400' : 'text-amber-300'}">${it.delta_work_vs_now > 0 ? '+' : ''}${it.delta_work_vs_now}m vs now</div>` : ''}` : '<span class="text-slate-500">—</span>'}
+          </td>
+          <td class="p-2 font-mono text-[11px]" title="${escHtml(it.to_centre_label || '')}">
+            ${it.to_centre_min != null ? `<span class="px-1.5 py-0.5 rounded font-bold text-white" style="background:${commuteShade(it.to_centre_min,'centre')}">${it.to_centre_min}m</span><div class="text-[10px] text-[var(--muted-foreground)] truncate max-w-[90px]">${escHtml(it.to_centre_hub || '')}</div>` : '<span class="text-slate-500">—</span>'}
+          </td>
+          <td class="p-2 text-[11px]">
+            ${it.nearest_station ? `<div class="truncate max-w-[110px] font-semibold" title="${escHtml(it.nearest_station)}">${escHtml(it.nearest_station.replace(' Underground Station','').replace(' Rail Station',''))}</div><div class="font-mono text-[10px] text-[var(--muted-foreground)]">${it.walk_min != null ? it.walk_min + 'm walk' : ''}</div>` : '<span class="text-slate-500">—</span>'}
+          </td>
+          <td class="p-2 font-mono">${it.beds_type}</td>
+          <td class="p-2 font-mono font-semibold">£${it.price.toLocaleString()}</td>
+          <td class="p-2 font-mono">${it.full_price != null ? '£' + Math.round(it.full_price).toLocaleString() : '—'}</td>
+          <td class="p-2 font-mono font-semibold">${it.tier}</td>
+          <td class="p-2 font-mono">${it.mechanism}</td>
+          <td class="p-2 font-mono">${it.so_rent_pct != null ? (it.rent_est ? `<span class="text-amber-400" title="Estimated 2.75% fallback">${it.so_rent_pct.toFixed(2)}% <span class="text-[9px]">(est)</span></span>` : `<span class="${it.so_rent_pct <= 2.0 ? 'text-emerald-400 font-bold' : ''}">${it.so_rent_pct.toFixed(2)}%</span>`) : '—'}</td>
+          <td class="p-2 font-mono">${it.lease_yrs != null ? it.lease_yrs + 'y' : '—'}</td>
+          <td class="p-2 font-mono font-semibold">${it.monthly_cost != null ? '£' + Math.round(it.monthly_cost).toLocaleString() + '/mo' + (it.tier === 'Auction' ? ' <span class="text-[10px] text-amber-400">(Guide ⚠)</span>' : '') : '—'}</td>
+          <td class="p-2 font-mono font-bold" title="Own Home: ${it.score_own_home} | Invest: ${it.score_investment} | Wildcard: ${it.score_wildcard}">${it.score != null ? it.score.toFixed(1) : '—'}${rentTag}</td>
+          <td class="p-2 font-mono">${it.date_display}</td>
+          <td class="p-2">${statusCell}</td>
+          <td class="p-2">${actionCell}</td>
+        `;
+        frag.appendChild(tr);
+      });
+      tb.appendChild(frag);
+
+      const mobBox = document.getElementById('mobile-cards');
+      if (mobBox) {
+        mobBox.innerHTML = pageSlice.map((entry, idxInSlice) => {
+          const it = entry.it;
+          const i = startIdx + idxInSlice;
+          const loc = localDecisions[it.pid];
+          const removed = isRem(it);
+          const detailUrl = './property.html?pid=' + encodeURIComponent(it.pid);
+          const gRank = globalRankByPid.get(it.pid) ?? (i + 1);
+          const effLabel = it.enquiry && !removed ? it.enquiry.stage_short : (loc ? (loc.action === 'FAVOURITE' ? '★ Favourite' : (loc.action === 'REJECTED' ? '✕ Removed' : 'Active')) : it.status_label);
+          const effNote = (it.notes && it.notes.length) ? it.notes[0].note_body.slice(0, 75) : (loc?.reason || it.status_note || '');
+          const thumb = it.image_url
+            ? `<button onclick="openGalleryLightbox('${it.pid}')" class="shrink-0 relative"><img src="${it.image_url}" class="w-24 h-20 object-cover rounded-lg border border-[var(--border)]" loading="lazy" /><span class="absolute bottom-1 right-1 bg-black/75 text-[9px] px-1 rounded text-white font-mono">🔍</span></button>`
+            : `<div class="w-24 h-20 shrink-0 rounded-lg border border-[var(--border)] flex items-center justify-center text-xs text-[var(--muted-foreground)]">—</div>`;
+          const workBadge = it.to_work_min != null ? `<span class="px-1.5 py-0.5 rounded font-mono font-bold text-white" style="background:${commuteShade(it.to_work_min,'work')}">${it.to_work_min}m FR</span>` : '';
+          const walkTxt = it.nearest_station ? `${escHtml(it.nearest_station.replace(' Underground Station','').replace(' Rail Station',''))}${it.walk_min != null ? ' · ' + it.walk_min + 'm' : ''}` : '';
+          return `
+            <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-3 space-y-2 ${removed ? 'opacity-60' : ''}">
+              <div class="flex gap-2.5">
+                ${thumb}
+                <div class="min-w-0 flex-1 space-y-1">
+                  <div class="flex items-center justify-between gap-1">
+                    <span class="px-1.5 py-0.5 rounded bg-[var(--secondary)] font-mono font-bold text-[11px]">#${gRank} · ${it.score != null ? it.score.toFixed(1) : '—'}</span>
+                    <span class="px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-300 font-mono text-[10px]">${escHtml(it.mechanism)} · ${escHtml(it.beds_type)}</span>
+                  </div>
+                  <a href="${detailUrl}" class="block font-bold text-xs leading-snug text-white hover:underline">${escHtml(it.address)}</a>
+                  <div class="text-[11px] font-mono text-[var(--muted-foreground)]">${escHtml(it.postcode)} · ${escHtml(it.area)} · ${escHtml(it.platform)}</div>
+                </div>
+              </div>
+              <div class="flex flex-wrap items-center gap-2 text-[11px] font-mono">
+                <span class="font-bold text-white">£${it.price.toLocaleString()}</span>
+                ${it.full_price != null && it.full_price !== it.price ? `<span class="text-[var(--muted-foreground)]">(FMV £${Math.round(it.full_price).toLocaleString()})</span>` : ''}
+                ${it.monthly_cost != null ? `<span class="text-emerald-300 font-semibold">£${Math.round(it.monthly_cost).toLocaleString()}/mo</span>` : ''}
+                ${it.so_rent_pct != null ? `<span class="text-sky-300">Rent ${it.so_rent_pct.toFixed(2)}%</span>` : ''}
+              </div>
+              <div class="flex flex-wrap items-center gap-1.5 text-[10px]">
+                ${workBadge}
+                ${walkTxt ? `<span class="px-1.5 py-0.5 rounded bg-[var(--background)] border border-[var(--border)] font-mono">${walkTxt}</span>` : ''}
+                ${it.is_low_rent_bypass ? `<span class="px-1.5 py-0.5 rounded bg-amber-500/25 border border-amber-400/50 font-mono font-bold text-amber-200">🔓 ${escHtml(String(it.bypassed_filter || '').replace(/^EXCLUDED_/, '').replace(/^RULE:/, ''))}</span>` : ''}
+                <span class="px-1.5 py-0.5 rounded bg-[var(--background)] font-mono text-amber-300">${escHtml(effLabel)}</span>
+              </div>
+              ${effNote ? `<div class="text-[11px] text-[var(--muted-foreground)] truncate">${escHtml(effNote)}</div>` : ''}
+              <div class="grid grid-cols-4 gap-1.5 pt-1 border-t border-[var(--border)]/60 text-xs">
+                ${removed
+                  ? `<button onclick="restoreItem('${it.pid}')" class="col-span-2 py-2 rounded-lg border border-emerald-500/40 text-emerald-300 font-bold">↺ Restore</button>`
+                  : `<button onclick="openActionModal('${it.pid}','FAVOURITE')" class="py-2 rounded-lg border border-amber-500/40 text-amber-300 font-bold">★ Fav</button>
+                     <button onclick="openActionModal('${it.pid}','REJECTED')" class="py-2 rounded-lg border border-red-500/40 text-red-300 font-bold">✕ Rej</button>`
+                }
+                <button onclick="openEnquiryModal('${it.pid}')" class="py-2 rounded-lg border border-sky-500/40 text-sky-300 font-bold">📝 Note</button>
+                <a href="${detailUrl}" class="py-2 rounded-lg bg-[var(--primary)] text-white font-bold text-center">Open →</a>
+              </div>
+            </div>
+          `;
+        }).join('');
+      }
+    }
+
+    function openActionModal(pid, action) {
+      const it = ITEMS.find(x => x.pid === pid);
+      if (!it) return;
+      const bInfo = buildingGroupInfo(it);
+      const siblings = ITEMS.filter(x => {
+        const locX = localDecisions[x.pid];
+        const isRejX = locX ? locX.action === 'REJECTED' : x.status_kind === 'MANUALLY_REMOVED';
+        return !isRejX && buildingGroupInfo(x).key === bInfo.key;
+      });
+      pendingAction = { pid, action, bInfo, siblingPids: siblings.map(x => x.pid) };
+      const isFav = (action === 'FAVOURITE');
+      document.getElementById('modal-title').textContent = isFav ? '★ Mark as Favourite' : '✕ Remove Property';
+      document.getElementById('modal-prop').textContent = `#${it.pid} — ${it.address} (£${it.price.toLocaleString()})`;
+      document.getElementById('modal-reason-lbl').textContent = isFav
+        ? 'Why is this a favourite? (optional — leave blank if you want)'
+        : 'Why are you removing this? (optional — leave blank if you want)';
+      const bBtn = document.getElementById('modal-reject-bldg-btn');
+      if (bBtn) {
+        if (!isFav && siblings.length > 1) {
+          bBtn.textContent = `✕ Reject all ${siblings.length} in "${bInfo.label.slice(0, 26)}"`;
+          bBtn.classList.remove('hidden');
+        } else {
+          bBtn.classList.add('hidden');
+        }
+      }
+      document.getElementById('modal-reason').value = '';
+      document.getElementById('action-modal').classList.remove('hidden');
+      setTimeout(() => document.getElementById('modal-reason').focus(), 30);
+    }
+
+    async function confirmRejectBuildingModal() {
+      if (!pendingAction || !pendingAction.siblingPids || !pendingAction.siblingPids.length) return;
+      const reason = document.getElementById('modal-reason').value.trim() || `Rejected building: ${pendingAction.bInfo.label}`;
+      const pids = [...pendingAction.siblingPids];
+      closeActionModal();
+      for (const spid of pids) {
+        localDecisions[spid] = { action: 'REJECTED', reason };
+      }
+      try { localStorage.setItem(LOCAL_DEC_KEY, JSON.stringify(localDecisions)); } catch (_) {}
+      render(true);
+      for (const spid of pids) {
+        try {
+          await fetch(API_BASE + '/api/decision', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ pid: spid, action: 'REJECTED', reason })
+          });
+        } catch (_) {}
+      }
+    }
+
+    function closeActionModal() {
+      document.getElementById('action-modal').classList.add('hidden');
+      pendingAction = null;
+    }
+
+    async function confirmActionModal() {
+      if (!pendingAction) return;
+      const { pid, action } = pendingAction;
+      const reason = document.getElementById('modal-reason').value.trim();
+      localDecisions[pid] = { action, reason };
+      try { localStorage.setItem(LOCAL_DEC_KEY, JSON.stringify(localDecisions)); } catch (_) {}
+      try {
+        const res = await fetch(API_BASE + '/api/decision', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ pid, action, reason })
+        });
+        if (res.ok) {
+          isLiveServer = true;
+          const badge = document.getElementById('server-status');
+          badge.textContent = `✓ Saved #${pid} permanently to SQLite`;
+          badge.className = 'px-2.5 py-0.5 rounded-full text-[11px] font-mono border border-emerald-500/40 text-emerald-400';
+        }
+      } catch (_) {
+        const badge = document.getElementById('server-status');
+        badge.textContent = '⚠ Local server offline — saved in browser only';
+        badge.className = 'px-2.5 py-0.5 rounded-full text-[11px] font-mono border border-amber-500/40 text-amber-400';
+      }
+      closeActionModal();
+      render(true);
+    }
+
+    async function restoreItem(pid) {
+      localDecisions[pid] = { action: 'UNREVIEWED', reason: '' };
+      try { localStorage.setItem(LOCAL_DEC_KEY, JSON.stringify(localDecisions)); } catch (_) {}
+      try {
+        await fetch(API_BASE + '/api/decision', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ pid, action: 'UNREVIEWED', reason: '' })
+        });
+      } catch (_) {}
+      render(true);
+    }
+
+    let galState = { photos: [], floorplans: [], mode: 'photos', idx: 0 };
+    const mediaCache = {};
+
+    function upgradeRmUrl(u) {
+      return (u || '')
+        .replace('media.rightmove.co.uk:443/', 'media.rightmove.co.uk/')
+        .replace(/\/dir\/crop\/[^/]+\//, '/')
+        .replace(/_max_\d+x\d+(?=\.[a-zA-Z]+$)/, '');
+    }
+
+    async function openGalleryLightbox(pid) {
+      const it = ITEMS.find(x => x.pid === pid);
+      if (!it) return;
+      document.getElementById('gal-title').textContent = it.address;
+      document.getElementById('gal-sub').textContent = `#${it.pid} • £${it.price.toLocaleString()} (${it.mechanism}) — Loading high-res gallery…`;
+      document.getElementById('gal-detail-link').href = './property.html?pid=' + encodeURIComponent(pid);
+      galState = {
+        photos: it.image_url ? [{ url: upgradeRmUrl(it.image_url), caption: 'Main Photo' }] : [],
+        floorplans: [],
+        mode: 'photos',
+        idx: 0
+      };
+      document.getElementById('gallery-modal').classList.remove('hidden');
+      renderGalleryView();
+
+      if (mediaCache[pid]) {
+        galState.photos = mediaCache[pid].photos;
+        galState.floorplans = mediaCache[pid].floorplans;
+        document.getElementById('gal-sub').textContent = `#${it.pid} • £${it.price.toLocaleString()} (${it.mechanism})`;
+        renderGalleryView();
+        return;
+      }
+
+      try {
+        const res = await fetch(API_BASE + '/api/property/' + pid);
+        const data = await res.json();
+        if (res.ok && data.ok && data.property && data.property.media) {
+          const m = data.property.media;
+          if (m.photos && m.photos.length > 0) galState.photos = m.photos;
+          galState.floorplans = (m.floorplans || []).map((u, i) => ({ url: u, caption: `Floorplan ${i + 1}` }));
+          mediaCache[pid] = { photos: galState.photos, floorplans: galState.floorplans };
+        }
+      } catch (_) {}
+      document.getElementById('gal-sub').textContent = `#${it.pid} • £${it.price.toLocaleString()} (${it.mechanism})`;
+      renderGalleryView();
+    }
+
+    function closeGalleryLightbox() {
+      document.getElementById('gallery-modal').classList.add('hidden');
+    }
+
+    function setGalleryMode(mode) {
+      galState.mode = mode;
+      galState.idx = 0;
+      renderGalleryView();
+    }
+
+    function stepGallery(delta) {
+      const arr = galState.mode === 'floorplans' ? galState.floorplans : galState.photos;
+      if (!arr.length) return;
+      galState.idx = (galState.idx + delta + arr.length) % arr.length;
+      renderGalleryView();
+    }
+
+    function renderGalleryView() {
+      const fpBtn = document.getElementById('gal-tab-fp');
+      fpBtn.classList.toggle('hidden', galState.floorplans.length === 0);
+      document.getElementById('gal-tab-photos').className = galState.mode === 'photos'
+        ? 'px-2.5 py-1 rounded bg-[var(--primary)] text-[var(--primary-foreground)] font-bold'
+        : 'px-2.5 py-1 rounded border border-[var(--border)] bg-[var(--background)] font-semibold';
+      fpBtn.className = galState.mode === 'floorplans'
+        ? 'px-2.5 py-1 rounded bg-[var(--primary)] text-[var(--primary-foreground)] font-bold'
+        : (galState.floorplans.length ? 'px-2.5 py-1 rounded border border-[var(--border)] bg-[var(--background)] font-semibold' : 'hidden');
+
+      const arr = galState.mode === 'floorplans' ? galState.floorplans : galState.photos;
+      const cur = arr[galState.idx] || { url: '', caption: '' };
+      document.getElementById('gal-main-img').src = cur.url || '';
+      document.getElementById('gal-counter').textContent = arr.length
+        ? `${galState.mode === 'floorplans' ? 'Floorplan' : 'Photo'} ${galState.idx + 1} of ${arr.length}`
+        : 'No images available';
+      document.getElementById('gal-caption').textContent = cur.caption || '';
+
+      const thumbs = document.getElementById('gal-thumbs');
+      thumbs.innerHTML = '';
+      arr.forEach((im, idx) => {
+        const b = document.createElement('button');
+        b.className = 'shrink-0 rounded overflow-hidden border-2 ' + (idx === galState.idx ? 'border-[var(--primary)]' : 'border-transparent opacity-65 hover:opacity-100');
+        b.innerHTML = `<img src="${im.url}" class="w-16 h-12 object-cover" loading="lazy" />`;
+        b.onclick = () => { galState.idx = idx; renderGalleryView(); };
+        thumbs.appendChild(b);
+      });
+    }
+
+    document.addEventListener('keydown', (ev) => {
+      const gm = document.getElementById('gallery-modal');
+      if (!gm || gm.classList.contains('hidden')) return;
+      if (ev.key === 'Escape') closeGalleryLightbox();
+      if (ev.key === 'ArrowLeft') stepGallery(-1);
+      if (ev.key === 'ArrowRight') stepGallery(1);
+    });
+
+    const DEFAULT_SOFT_KEY = 'pf_v25_default_soft_filters';
+    const SAVED_SEARCHES_KEY = 'pf_v212_saved_searches';
+    let SAVED_SEARCHES = [];
+    let ACTIVE_SAVED_SEARCH_ID = null;
+
+    function captureCurrentSoftFilterState() {
+      return {
+        inputs: {
+          'f-pid': document.getElementById('f-pid')?.value || '',
+          'f-addr': document.getElementById('f-addr')?.value || '',
+          'f-rent-pct': document.getElementById('f-rent-pct')?.value || '',
+          'f-score': document.getElementById('f-score')?.value || '',
+          'f-date': document.getElementById('f-date')?.value || '',
+        },
+        hideRemoved: Boolean(document.getElementById('f-hide-removed')?.checked),
+        hideLowRentBypass: Boolean(document.getElementById('f-hide-low-rent-bypass')?.checked),
+        sortKey,
+        sortDir,
+        selected: Object.fromEntries(MULTI_COLS.map(c => [c, Array.from(selectedSets[c])])),
+        excludeModes: { ...excludeModes },
+      };
+    }
+
+    function applySoftFilterState(state) {
+      if (!state) return;
+      ['f-pid', 'f-addr', 'f-rent-pct', 'f-score', 'f-date'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.value = (state.inputs && state.inputs[id]) ? state.inputs[id] : '';
+      });
+      const hr = document.getElementById('f-hide-removed');
+      if (hr) hr.checked = Boolean(state.hideRemoved);
+      const hlrb = document.getElementById('f-hide-low-rent-bypass');
+      if (hlrb) hlrb.checked = Boolean(state.hideLowRentBypass);
+      if (state.sortKey) sortKey = state.sortKey;
+      if (state.sortDir) sortDir = Number(state.sortDir);
+      const sel = document.getElementById('sort-select');
+      if (sel && sel.querySelector(`option[value="${sortKey}:${sortDir}"]`)) {
+        sel.value = `${sortKey}:${sortDir}`;
+      }
+      MULTI_COLS.forEach(c => {
+        selectedSets[c].clear();
+        (state.selected?.[c] || []).forEach(v => selectedSets[c].add(v));
+        excludeModes[c] = Boolean(state.excludeModes?.[c]);
+      });
+      updateMultiBtnLabels();
+    }
+
+    function defaultSeededSavedSearches() {
+      return [
+        {
+          id: 'low_rent_so_default',
+          name: '💎 Low-Rent SO (≤2.5%)',
+          state: {
+            inputs: { 'f-pid': '', 'f-addr': '-pegler', 'f-rent-pct': '<=2.5', 'f-score': '', 'f-date': '' },
+            hideRemoved: true,
+            sortKey: 'so_rent_pct',
+            sortDir: 1,
+            selected: {},
+            excludeModes: {},
+          },
+        },
+      ];
+    }
+
+    function loadSavedSearches() {
+      let arr = null;
+      try { arr = JSON.parse(localStorage.getItem(SAVED_SEARCHES_KEY) || 'null'); } catch (_) {}
+      if (!Array.isArray(arr)) {
+        arr = defaultSeededSavedSearches();
+        persistSavedSearches(arr);
+      }
+      SAVED_SEARCHES = arr;
+      renderSavedSearchesBar();
+    }
+
+    function persistSavedSearches(arr) {
+      SAVED_SEARCHES = arr;
+      try { localStorage.setItem(SAVED_SEARCHES_KEY, JSON.stringify(arr)); } catch (_) {}
+      if (window.PFCloud && window.PFCloud.isCloudMode && window.PFCloud.saveUserPrefs) {
+        window.PFCloud.saveUserPrefs(arr, undefined).catch(() => {});
+      }
+      renderSavedSearchesBar();
+    }
+
+    function renderSavedSearchesBar() {
+      const box = document.getElementById('saved-searches-list');
+      if (!box) return;
+      if (!SAVED_SEARCHES.length) {
+        box.innerHTML = `<span class="text-[var(--muted-foreground)] italic">No saved searches yet — set your filters and click "+ Save Current Search".</span>`;
+      } else {
+        box.innerHTML = SAVED_SEARCHES.map(s => {
+          const isAct = s.id === ACTIVE_SAVED_SEARCH_ID;
+          const cls = isAct
+            ? 'bg-emerald-500 text-slate-950 border-emerald-400 font-bold shadow'
+            : 'bg-emerald-500/15 text-emerald-300 border-emerald-500/35 hover:bg-emerald-500/25 font-semibold';
+          return `<button onclick="applySavedSearch('${escHtml(s.id)}')" class="px-2.5 py-1 rounded-lg border transition ${cls}">${escHtml(s.name)}</button>`;
+        }).join('');
+      }
+      const hasAct = Boolean(ACTIVE_SAVED_SEARCH_ID && SAVED_SEARCHES.some(s => s.id === ACTIVE_SAVED_SEARCH_ID));
+      ['btn-saved-update', 'btn-saved-rename', 'btn-saved-delete'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.classList.toggle('hidden', !hasAct);
+      });
+    }
+
+    function applySavedSearch(id) {
+      const item = SAVED_SEARCHES.find(s => s.id === id);
+      if (!item) return;
+      ACTIVE_SAVED_SEARCH_ID = id;
+      applySoftFilterState(item.state);
+      renderSavedSearchesBar();
+      render();
+    }
+
+    function createSavedSearchFromCurrent() {
+      const name = prompt('New Saved Search name (e.g. "Fast Commute 100% Flats" or "N1C / E9 Modern"):');
+      if (!name || !name.trim()) return;
+      const newId = 'ss_' + Date.now();
+      const next = [...SAVED_SEARCHES, { id: newId, name: name.trim(), state: captureCurrentSoftFilterState() }];
+      ACTIVE_SAVED_SEARCH_ID = newId;
+      persistSavedSearches(next);
+    }
+
+    function updateActiveSavedSearch() {
+      if (!ACTIVE_SAVED_SEARCH_ID) return;
+      const idx = SAVED_SEARCHES.findIndex(s => s.id === ACTIVE_SAVED_SEARCH_ID);
+      if (idx < 0) return;
+      const next = SAVED_SEARCHES.slice();
+      next[idx] = { ...next[idx], state: captureCurrentSoftFilterState() };
+      persistSavedSearches(next);
+      const btn = document.getElementById('btn-saved-update');
+      if (btn) {
+        const orig = btn.textContent;
+        btn.textContent = '✓ Updated!';
+        setTimeout(() => { btn.textContent = orig; }, 1400);
+      }
+    }
+
+    function renameActiveSavedSearch() {
+      if (!ACTIVE_SAVED_SEARCH_ID) return;
+      const idx = SAVED_SEARCHES.findIndex(s => s.id === ACTIVE_SAVED_SEARCH_ID);
+      if (idx < 0) return;
+      const newName = prompt('Rename Saved Search:', SAVED_SEARCHES[idx].name);
+      if (!newName || !newName.trim()) return;
+      const next = SAVED_SEARCHES.slice();
+      next[idx] = { ...next[idx], name: newName.trim() };
+      persistSavedSearches(next);
+    }
+
+    function deleteActiveSavedSearch() {
+      if (!ACTIVE_SAVED_SEARCH_ID) return;
+      const item = SAVED_SEARCHES.find(s => s.id === ACTIVE_SAVED_SEARCH_ID);
+      if (!item || !confirm(`Delete saved search "${item.name}"?`)) return;
+      const next = SAVED_SEARCHES.filter(s => s.id !== ACTIVE_SAVED_SEARCH_ID);
+      ACTIVE_SAVED_SEARCH_ID = null;
+      persistSavedSearches(next);
+    }
+
+    function saveDefaultSoftFilters() {
+      const state = captureCurrentSoftFilterState();
+      try { localStorage.setItem(DEFAULT_SOFT_KEY, JSON.stringify(state)); } catch (_) {}
+      if (window.PFCloud && window.PFCloud.isCloudMode && window.PFCloud.saveUserPrefs) {
+        window.PFCloud.saveUserPrefs(undefined, state).catch(() => {});
+      }
+      const btn = document.getElementById('btn-save-default');
+      if (btn) {
+        const orig = btn.textContent;
+        btn.textContent = '✓ Saved!';
+        setTimeout(() => { btn.textContent = orig; }, 1500);
+      }
+    }
+
+    function loadDefaultSoftFilters() {
+      loadSavedSearches();
+      let state = null;
+      try { state = JSON.parse(localStorage.getItem(DEFAULT_SOFT_KEY) || 'null'); } catch (_) {}
+      if (!state) return;
+      applySoftFilterState(state);
+    }
+
+    async function loadControlCenterData() {
+      let data = null;
+      if (location.protocol.startsWith('http')) {
+        try {
+          const r = await fetch('/api/items', { cache: 'no-store' });
+          if (r.ok) data = await r.json();
+        } catch (_) {}
+      }
+      if (!data) {
+        try {
+          const r = await fetch('./items.json', { cache: 'no-store' });
+          if (r.ok) data = await r.json();
+        } catch (_) {}
+      }
+      if (!data) {
+        document.getElementById('vault-kpi-banner').textContent = 'Failed to load /api/items — start local server with: python3 -m src.v2.cli serve-backoffice --port 8766';
+        return;
+      }
+      ITEMS = data.items || [];
+      ENQUIRY_STAGES = data.enquiry_stages || [];
+      STAGE_MAP = Object.fromEntries(ENQUIRY_STAGES.map(s => [s.code, s]));
+      ACTIVE_CONFIG = data.config || {};
+      VAULT_BREAKDOWN = data.vault_breakdown || [];
+      TOTAL_IN_VAULT = Number(data.total_cached_in_sqlite || 0);
+      const hiddenCount = Number(data.hidden_by_hard_filters || 0);
+      const appTitle = data.app_title || 'PROPERTY_FINDER';
+      document.title = `${appTitle} — Unified Control Center`;
+      const badgeEl = document.getElementById('app-title-badge');
+      if (badgeEl) badgeEl.textContent = appTitle;
+      const kpiEl = document.getElementById('vault-kpi-banner');
+      if (kpiEl) kpiEl.textContent = `Level-1 Passed: ${ITEMS.length} | Cached in SQLite Vault: ${TOTAL_IN_VAULT} (${hiddenCount} hidden by Hard Filters)`;
+      const enqEl = document.getElementById('enq-tab-count');
+      if (enqEl) enqEl.textContent = String(data.enquired_count ?? 0);
+      const hfEl = document.getElementById('hf-tab-hidden');
+      if (hfEl) hfEl.textContent = String(hiddenCount);
+      const vtEl = document.getElementById('vault-total-heading');
+      if (vtEl) vtEl.textContent = String(TOTAL_IN_VAULT);
+      ITEMS.forEach(it => { it.score = it[activeProfile]; });
+      const lrbEl = document.getElementById('low-rent-bypass-count');
+      if (lrbEl) lrbEl.textContent = String(ITEMS.filter(x => x.is_low_rent_bypass).length);
+      loadDefaultSoftFilters();
+      hydrateHardFilterForm();
+      checkLiveServer();
+      render();
+      if (!document.getElementById('panel-enquiries').classList.contains('hidden')) {
+        renderEnquiriesTab();
+      }
+    }
+
+    const SHADES_8 = ['#15803d', '#22c55e', '#84cc16', '#eab308', '#f59e0b', '#f97316', '#ef4444', '#991b1b'];
+    const WORK_STEPS = [15, 20, 25, 30, 35, 45, 55];
+    const CENTRE_STEPS = [10, 13, 16, 19, 22, 25, 32];
+
+    function commuteShade(mins, kind) {
+      if (mins == null || isNaN(mins)) return '#64748b';
+      const steps = kind === 'centre' ? CENTRE_STEPS : WORK_STEPS;
+      for (let i = 0; i < steps.length; i++) {
+        if (mins <= steps[i]) return SHADES_8[i];
+      }
+      return SHADES_8[7];
+    }
+
+    let MAP_DATA = null;
+    let LEAFLET_MAP = null;
+    let MAP_LAYER = null;
+    let MAP_MODE = 'preferred';
+    let DRILL_REGION = null;
+    let DRILL_BOROUGH = null;
+
+    async function initAndRenderMap() {
+      if (!MAP_DATA) {
+        try {
+          const r = await fetch('/api/map');
+          if (r.ok) MAP_DATA = await r.json();
+          const cs = (MAP_DATA && MAP_DATA.colour_scale) || {};
+          if (Array.isArray(cs.work_steps) && cs.work_steps.length === 7) WORK_STEPS.splice(0, 7, ...cs.work_steps);
+          if (Array.isArray(cs.centre_steps) && cs.centre_steps.length === 7) CENTRE_STEPS.splice(0, 7, ...cs.centre_steps);
+          if (Array.isArray(cs.shades) && cs.shades.length === 8) SHADES_8.splice(0, 8, ...cs.shades);
+        } catch (e) {}
+      }
+      if (!LEAFLET_MAP && typeof L !== 'undefined') {
+        LEAFLET_MAP = L.map('london-map', { preferCanvas: true }).setView([51.528, -0.12], 11);
+        const tcfg = ((ACTIVE_CONFIG || {}).mobility_profile || {}).map_tiles || {};
+        L.tileLayer(tcfg.url || 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+          attribution: tcfg.attribution || '&copy; OpenStreetMap contributors · Powered by TfL Open Data',
+          maxZoom: tcfg.max_zoom || 19,
+        }).addTo(LEAFLET_MAP);
+        MAP_LAYER = L.layerGroup().addTo(LEAFLET_MAP);
+      }
+      if (LEAFLET_MAP) setTimeout(() => LEAFLET_MAP.invalidateSize(), 120);
+      renderMapLayer();
+    }
+
+    function setMapMode(mode) {
+      MAP_MODE = mode;
+      DRILL_REGION = null;
+      DRILL_BOROUGH = null;
+      const onCls = 'px-3 py-1.5 rounded-lg font-bold bg-[var(--primary)] text-[var(--primary-foreground)]';
+      const offCls = 'px-3 py-1.5 rounded-lg font-semibold border border-[var(--border)] bg-[var(--background)]';
+      ['preferred', 'all', 'areas'].forEach(m => {
+        const b = document.getElementById('map-mode-' + m);
+        if (b) b.className = mode === m ? onCls : offCls;
+      });
+      document.getElementById('map-area-metric').classList.toggle('hidden', mode !== 'areas');
+      document.getElementById('map-rules-editor').classList.toggle('hidden', mode !== 'areas');
+      document.getElementById('map-travel-select').classList.toggle('hidden', mode === 'areas');
+      if (mode === 'areas') { loadAreasData().then(() => { renderRulesEditor(); renderMapLayer(); }); return; }
+      renderMapLayer();
+    }
+
+    function resetMapDrill() {
+      DRILL_REGION = null;
+      DRILL_BOROUGH = null;
+      renderMapLayer();
+    }
+
+    function filterTableByOutcodesOrBorough(outcodes, borough) {
+      clearAllFilters();
+      if (outcodes && outcodes.length) {
+        outcodes.forEach(oc => selectedSets['postcode'].add(oc));
+        updatePopoverButtonLabel('postcode');
+      } else if (borough) {
+        selectedSets['borough'].add(borough);
+        updatePopoverButtonLabel('borough');
+      }
+      switchTab('explorer');
+      render();
+    }
+
+    function pickMetricMinutes(obj, dest, travel) {
+      if (dest === 'centre') return obj.to_centre_min ?? obj.centre_median_min ?? null;
+      if (travel === 'bike') return obj.to_work_bike_min ?? null;
+      if (travel === 'rail') return obj.to_work_rail_min ?? null;
+      if (travel === 'bus1') return obj.to_work_min ?? obj.work_median_min ?? null;
+      return obj.to_work_min ?? obj.work_median_min ?? null;
+    }
+
+    function renderMapLegend(dest) {
+      const steps = dest === 'centre' ? CENTRE_STEPS : WORK_STEPS;
+      const labels = steps.map((s, i) => i === 0 ? `≤${s}m` : `${steps[i-1]+1}–${s}m`).concat([`>${steps[steps.length-1]}m`]);
+      const el = document.getElementById('map-legend');
+      el.innerHTML = labels.map((l, i) => `<span class="inline-flex items-center gap-1"><span style="width:10px;height:10px;border-radius:2px;background:${SHADES_8[i]};display:inline-block;"></span>${l}</span>`).join(' ')
+        + ` <span class="inline-flex items-center gap-1"><span style="width:10px;height:10px;border-radius:2px;background:#64748b;display:inline-block;"></span>Unknown</span>`;
+    }
+
+    function renderMapLayer() {
+      if (!MAP_DATA || !MAP_LAYER) return;
+      MAP_LAYER.clearLayers();
+      if (MAP_MODE === 'areas') { renderAreasLayer(); return; }
+      const dest = document.getElementById('map-dest-select').value;
+      const travel = document.getElementById('map-travel-select').value;
+      renderMapLegend(dest);
+
+      const base = MAP_DATA.anchors.baseline;
+      const wkLabel = (MAP_DATA.anchors.work && MAP_DATA.anchors.work.label) || 'Work';
+      const destSel = document.getElementById('map-dest-select');
+      if (destSel && destSel.options[0]) destSel.options[0].textContent = `Destination: ${wkLabel}`;
+      const estBench = Object.entries(base.user_estimated_benchmarks || {}).map(([k, v]) => `${k.replace(/_/g, ' ')} ${v.minutes}m`).join(' · ');
+      document.getElementById('map-baseline-card').innerHTML = `
+        <div class="font-bold text-cyan-300">🏠 ${escHtml(base.label)}</div>
+        <div>To ${escHtml(wkLabel)}: <strong>${base.routed_work_min != null ? base.routed_work_min + 'm' : '—'}</strong> (TfL)</div>
+        <div>To Centre: <strong>${base.routed_centre_min != null ? base.routed_centre_min + 'm' : '—'}</strong> (${escHtml(base.routed_centre_hub || '—')})${estBench ? ` · <span class="text-[var(--muted-foreground)]">Your est: ${escHtml(estBench)}</span>` : ''}</div>
+      `;
+
+      // Anchor pins
+      const wk = MAP_DATA.anchors.work;
+      L.circleMarker([wk.lat, wk.lon], { radius: 8, color: '#ffffff', fillColor: '#3b82f6', fillOpacity: 1, weight: 2 })
+        .bindPopup(`<strong>🏢 ${escHtml(wk.label)}</strong><br/>Work destination (09:15 arr)`).addTo(MAP_LAYER);
+
+      const sideList = document.getElementById('map-side-list');
+      const bc = document.getElementById('map-breadcrumb');
+      const rstBtn = document.getElementById('map-reset-drill');
+
+      if (MAP_MODE === 'preferred') {
+        bc.textContent = `Preferred Areas (${MAP_DATA.preferred_areas.length})`;
+        rstBtn.classList.add('hidden');
+        document.getElementById('map-side-title').textContent = 'Preferred Areas';
+        const cards = [];
+        MAP_DATA.preferred_areas.forEach(pa => {
+          const mins = pickMetricMinutes(pa, dest, travel);
+          const col = commuteShade(mins, dest);
+          if (pa.lat != null && pa.lon != null) {
+            const rad = Math.max(9, Math.min(20, 8 + Math.sqrt(pa.listing_count || 1)));
+            const m = L.circleMarker([pa.lat, pa.lon], { radius: rad, color: pa.lifestyle_override ? '#fbbf24' : '#f8fafc', fillColor: col, fillOpacity: 0.85, weight: pa.lifestyle_override ? 3 : 1.5 });
+            m.bindPopup(`
+              <div style="min-width:190px;font-size:12px;">
+                <strong>${escHtml(pa.label)}</strong> (${pa.listing_count} flats)<br/>
+                ${escHtml(wkLabel)}: <b>${pa.to_work_min != null ? pa.to_work_min + 'm' : 'Unknown'}</b> ${pa.delta_work_vs_now != null ? '(' + (pa.delta_work_vs_now > 0 ? '+' : '') + pa.delta_work_vs_now + 'm vs now)' : ''}<br/>
+                Centre: <b>${pa.to_centre_min != null ? pa.to_centre_min + 'm' : 'Unknown'}</b> ${pa.to_centre_hub ? '(' + escHtml(pa.to_centre_hub) + ')' : ''}<br/>
+                ${pa.nearest_station ? `Station: ${escHtml(pa.nearest_station)} (${pa.walk_min ?? '?'}m walk)<br/>` : ''}
+                <button onclick='filterTableByOutcodesOrBorough(${JSON.stringify(pa.outcodes)}, null)' style="margin-top:6px;padding:3px 8px;background:#3b82f6;color:#fff;border-radius:4px;font-weight:bold;">Filter Explorer Table →</button>
+              </div>
+            `);
+            m.addTo(MAP_LAYER);
+          }
+          cards.push(`
+            <div onclick='filterTableByOutcodesOrBorough(${JSON.stringify(pa.outcodes)}, null)' class="p-2 rounded-lg bg-[var(--background)] border border-[var(--border)] hover:border-[var(--primary)] cursor-pointer flex items-center justify-between gap-2">
+              <div class="min-w-0">
+                <div class="font-semibold truncate">${escHtml(pa.label)} ${pa.lifestyle_override ? '✨' : ''}</div>
+                <div class="text-[10px] text-[var(--muted-foreground)]">${pa.listing_count} flats · ${pa.to_centre_min != null ? 'Centre ' + pa.to_centre_min + 'm' : 'Centre —'}</div>
+              </div>
+              <span class="px-2 py-0.5 rounded font-mono font-bold text-white shrink-0" style="background:${col}">${mins != null ? mins + 'm' : '—'}</span>
+            </div>
+          `);
+        });
+        sideList.innerHTML = cards.join('');
+      } else {
+        // Explore All London: Region -> Borough -> Flat Pins (zero pins at city zoom!)
+        if (!DRILL_BOROUGH) {
+          bc.textContent = DRILL_REGION ? `All London → ${DRILL_REGION}` : 'All London (Select Region or Borough)';
+          rstBtn.classList.toggle('hidden', !DRILL_REGION);
+          document.getElementById('map-side-title').textContent = DRILL_REGION ? `${DRILL_REGION} Boroughs` : 'Regions & Boroughs';
+          const bList = MAP_DATA.boroughs.filter(b => !DRILL_REGION || b.region === DRILL_REGION);
+          bList.forEach(b => {
+            if (b.lat == null || b.lon == null) return;
+            const mins = pickMetricMinutes(b, dest, travel);
+            const col = commuteShade(mins, dest);
+            const m = L.circleMarker([b.lat, b.lon], { radius: Math.max(10, Math.min(22, 8 + Math.sqrt(b.listing_count / 3))), color: '#f8fafc', fillColor: col, fillOpacity: 0.8, weight: 1.5 });
+            m.on('click', () => { DRILL_BOROUGH = b.borough; renderMapLayer(); });
+            m.bindTooltip(`${b.borough} (${b.listing_count} flats · ${mins != null ? mins + 'm med' : 'Unknown'})`);
+            m.addTo(MAP_LAYER);
+          });
+          const regBtns = !DRILL_REGION ? MAP_DATA.regions.map(r => `
+            <div onclick="DRILL_REGION='${escHtml(r.region)}';renderMapLayer();" class="p-2 rounded-lg bg-[var(--secondary)] hover:border-[var(--primary)] border border-[var(--border)] cursor-pointer flex justify-between">
+              <span class="font-bold">${escHtml(r.region)} London</span>
+              <span class="font-mono text-[11px]">${r.listing_count} flats</span>
+            </div>
+          `).join('') : '';
+          const bCards = bList.map(b => {
+            const mins = pickMetricMinutes(b, dest, travel);
+            const col = commuteShade(mins, dest);
+            return `
+              <div onclick="DRILL_BOROUGH='${escHtml(b.borough)}';renderMapLayer();" class="p-2 rounded-lg bg-[var(--background)] border border-[var(--border)] hover:border-[var(--primary)] cursor-pointer flex items-center justify-between">
+                <div><div class="font-semibold">${escHtml(b.borough)}</div><div class="text-[10px] text-[var(--muted-foreground)]">${b.listing_count} flats · ${b.routed_count} routed</div></div>
+                <span class="px-2 py-0.5 rounded font-mono font-bold text-white" style="background:${col}">${mins != null ? mins + 'm' : '—'}</span>
+              </div>
+            `;
+          }).join('');
+          sideList.innerHTML = regBtns + bCards;
+        } else {
+          bc.textContent = `All London → ${DRILL_BOROUGH} (Flat Pins)`;
+          rstBtn.classList.remove('hidden');
+          document.getElementById('map-side-title').textContent = `${DRILL_BOROUGH} Flats`;
+          const bFlats = ITEMS.filter(it => it.borough === DRILL_BOROUGH && it.lat != null && it.lon != null).sort((a, b) => (b.score ?? 0) - (a.score ?? 0));
+          bFlats.slice(0, 250).forEach(it => {
+            const mins = pickMetricMinutes(it, dest, travel);
+            const col = commuteShade(mins, dest);
+            L.circleMarker([it.lat, it.lon], { radius: 6, color: '#ffffff', fillColor: col, fillOpacity: 0.9, weight: 1 })
+              .bindPopup(`
+                <div style="min-width:190px;font-size:12px;">
+                  <strong>#${escHtml(it.pid)} · ${escHtml(it.address)}</strong><br/>
+                  £${Number(it.price).toLocaleString()} (${escHtml(it.mechanism)}) · ${it.monthly_cost != null ? '£' + Math.round(it.monthly_cost) + '/mo' : ''}<br/>
+                  ${escHtml(wkLabel)}: <b>${it.to_work_min != null ? it.to_work_min + 'm' : 'Unknown'}</b> · Centre: <b>${it.to_centre_min != null ? it.to_centre_min + 'm' : 'Unknown'}</b><br/>
+                  <a href="./property.html?pid=${encodeURIComponent(it.pid)}" target="_blank" style="color:#60a5fa;font-weight:bold;">Open Property Page →</a>
+                </div>
+              `).addTo(MAP_LAYER);
+          });
+          sideList.innerHTML = (bFlats.length > 250 ? `<div class="p-2 mb-1 rounded bg-amber-500/15 text-amber-200 text-[11px]">Showing top 250 of ${bFlats.length} flats on the map (sorted by score). Use the table for the full list.</div>` : '') + `<button onclick="filterTableByOutcodesOrBorough(null,'${escHtml(DRILL_BOROUGH)}')" class="w-full py-1.5 rounded bg-[var(--primary)] text-[var(--primary-foreground)] font-bold">Filter Explorer Table to ${escHtml(DRILL_BOROUGH)} (${bFlats.length}) →</button>`;
+        }
+      }
+      renderPrefEditor();
+    }
+
+    // ── v2.14.0 Areas & Owner Rules (all data-driven: config/engine_config.json → owner_rules) ──
+    let GEO_DISTRICTS = null;
+    let AREAS_DATA = null;
+
+    async function loadAreasData() {
+      try {
+        if (!GEO_DISTRICTS) {
+          const g = await fetch('/api/geo/districts');
+          if (g.ok) GEO_DISTRICTS = await g.json();
+        }
+        const a = await fetch('/api/areas', { cache: 'no-store' });
+        if (a.ok) AREAS_DATA = await a.json();
+      } catch (e) { console.warn('areas load failed', e); }
+    }
+
+    function _rampColour(v, lo, hi, invert) {
+      if (v == null || isNaN(v)) return '#334155';
+      let t = Math.max(0, Math.min(1, (v - lo) / ((hi - lo) || 1)));
+      if (invert) t = 1 - t;
+      return SHADES_8[Math.min(7, Math.floor(t * 7.999))];
+    }
+
+    function areaColour(st, metric) {
+      if (!st) return metric === 'status' ? '#1e293b' : '#334155';
+      if (metric === 'status') {
+        if (st.excluded_by) return '#b91c1c';
+        if (st.flex_by && st.flex_by.length) return '#f59e0b';
+        return st.visible > 0 ? '#16a34a' : '#475569';
+      }
+      if (metric === 'visible') return _rampColour(st.visible, 0, 60, true);
+      if (metric === 'monthly') return _rampColour(st.median_monthly, 1300, 2300, false);
+      if (metric === 'work') return commuteShade(st.work_min, 'work');
+      if (metric === 'centre') return commuteShade(st.centre_min, 'centre');
+      if (metric === 'affluence') return _rampColour(st.median_affluence, 35, 85, true);
+      if (metric === 'score') return _rampColour(st.median_score, 50, 85, true);
+      return '#334155';
+    }
+
+    function renderAreasLayer() {
+      const metric = document.getElementById('map-area-metric').value;
+      const sideList = document.getElementById('map-side-list');
+      document.getElementById('map-breadcrumb').textContent = 'Areas & Rules — click a district to exclude / flex / clear';
+      document.getElementById('map-reset-drill').classList.add('hidden');
+      document.getElementById('map-side-title').textContent = 'Areas & Rules';
+      const legend = document.getElementById('map-legend');
+      legend.innerHTML = metric === 'status'
+        ? [['#16a34a', 'Has visible flats'], ['#f59e0b', 'Flex limits'], ['#b91c1c', 'Excluded'], ['#475569', 'No visible flats'], ['#1e293b', 'No data']]
+            .map(([c, l]) => `<span class="inline-flex items-center gap-1"><span style="width:10px;height:10px;border-radius:2px;background:${c};display:inline-block;"></span>${l}</span>`).join(' ')
+        : `<span>Green = better · Red = worse (${escHtml(metric)})</span>`;
+      if (!GEO_DISTRICTS || !AREAS_DATA) {
+        sideList.innerHTML = '<div class="text-amber-300">District boundaries not loaded. Run: python3 scripts/build_london_district_geojson.py</div>';
+        return;
+      }
+      const D = AREAS_DATA.districts || {};
+      const layer = L.geoJSON(GEO_DISTRICTS, {
+        style: f => {
+          const st = D[f.properties.outcode];
+          return { color: '#0f172a', weight: 0.8, fillColor: areaColour(st, metric), fillOpacity: st ? 0.62 : 0.25 };
+        },
+        onEachFeature: (f, lyr) => {
+          const oc = f.properties.outcode;
+          const st = D[oc];
+          lyr.bindTooltip(`${oc}${st ? ` · ${st.visible} visible` : ''}${st && st.excluded_by ? ' · ⛔ excluded' : ''}${st && st.flex_by && st.flex_by.length ? ' · ↔ flex' : ''}`, { sticky: true });
+          lyr.on('click', () => {
+            const s = st || {};
+            lyr.bindPopup(`
+              <div style="min-width:220px;font-size:12px;line-height:1.5">
+                <div style="font-weight:800;font-size:14px">${escHtml(oc)}</div>
+                Visible: <b>${s.visible ?? 0}</b> · Hidden by rules: <b>${s.hidden_by_rules ?? 0}</b> · Area-excluded: <b>${s.hidden_by_area ?? 0}</b><br/>
+                SO: ${s.so_count ?? 0} · 2-bed+: ${s.two_bed_plus ?? 0}<br/>
+                Median monthly: <b>${s.median_monthly != null ? '£' + Math.round(s.median_monthly).toLocaleString() : '—'}</b> · Score: <b>${s.median_score ?? '—'}</b><br/>
+                Work: <b>${s.work_min != null ? s.work_min + 'm' : '—'}</b> · Centre: <b>${s.centre_min != null ? s.centre_min + 'm' : '—'}</b> · Affluence: <b>${s.median_affluence ?? '—'}</b><br/>
+                ${s.excluded_by ? `<span style="color:#f87171">⛔ Excluded by ${escHtml(s.excluded_by)}</span><br/>` : ''}
+                ${(s.flex_by || []).length ? `<span style="color:#fbbf24">↔ Flex by ${escHtml(s.flex_by.join(', '))}</span><br/>` : ''}
+                <div style="display:flex;gap:4px;margin-top:6px;flex-wrap:wrap">
+                  <button onclick="postAreaAction('exclude','${oc}')" style="padding:3px 8px;background:#dc2626;color:#fff;border-radius:4px;font-weight:700">⛔ Exclude</button>
+                  <button onclick="postAreaAction('flex','${oc}')" style="padding:3px 8px;background:#f59e0b;color:#000;border-radius:4px;font-weight:700">↔ Flex</button>
+                  <button onclick="postAreaAction('clear','${oc}')" style="padding:3px 8px;background:#334155;color:#fff;border-radius:4px;font-weight:700">↺ Clear</button>
+                  <button onclick='filterTableByOutcodesOrBorough(["${oc}"], null)' style="padding:3px 8px;background:#3b82f6;color:#fff;border-radius:4px;font-weight:700">Table →</button>
+                </div>
+              </div>`).openPopup();
+          });
+        },
+      });
+      layer.addTo(MAP_LAYER);
+      const wk = MAP_DATA && MAP_DATA.anchors && MAP_DATA.anchors.work;
+      if (wk && wk.lat != null) L.circleMarker([wk.lat, wk.lon], { radius: 7, color: '#fff', fillColor: '#3b82f6', fillOpacity: 1, weight: 2 }).bindPopup(`🏢 ${escHtml(wk.label)}`).addTo(MAP_LAYER);
+
+      const rows = Object.entries(D).filter(([, s]) => s.visible > 0 || s.excluded_by)
+        .sort((a, b) => (b[1].visible - a[1].visible));
+      const excl = rows.filter(([, s]) => s.excluded_by).map(([oc]) => oc);
+      sideList.innerHTML = `
+        <div class="p-2 rounded bg-[var(--background)] border border-[var(--border)]">
+          <div class="font-bold mb-1">⛔ Excluded (${excl.length})</div>
+          <div class="font-mono text-[10px] leading-relaxed">${excl.sort().map(oc => `<button onclick="postAreaAction('clear','${oc}')" title="Click to un-exclude" class="px-1 mr-1 mb-1 rounded bg-rose-600/30 hover:bg-rose-600/60">${oc} ✕</button>`).join('') || '—'}</div>
+        </div>
+        <div class="font-bold mt-2">Districts by visible flats</div>
+        ${rows.filter(([, s]) => !s.excluded_by).slice(0, 60).map(([oc, s]) => `
+          <div onclick='filterTableByOutcodesOrBorough(["${oc}"], null)' class="p-1.5 rounded bg-[var(--background)] border border-[var(--border)] hover:border-[var(--primary)] cursor-pointer flex justify-between">
+            <span class="font-mono font-bold">${oc}${(s.flex_by || []).length ? ' ↔' : ''}</span>
+            <span class="font-mono text-[10px]">${s.visible} · £${s.median_monthly != null ? Math.round(s.median_monthly) : '—'} · ${s.work_min != null ? s.work_min + 'm' : '—'}</span>
+          </div>`).join('')}`;
+    }
+
+    function renderRulesEditor() {
+      const box = document.getElementById('rules-list');
+      const rules = (AREAS_DATA && AREAS_DATA.rules) || ((ACTIVE_CONFIG.owner_rules || {}).rules) || [];
+      box.innerHTML = rules.map((r, idx) => `
+        <div class="p-2 rounded-lg bg-[var(--background)] border ${r.active === false ? 'border-[var(--border)] opacity-60' : 'border-[var(--primary)]/40'}">
+          <div class="flex items-center justify-between gap-2 mb-1">
+            <div><span class="font-bold">${escHtml(r.label || r.id)}</span> <span class="font-mono text-[10px] text-[var(--muted-foreground)]">${escHtml(r.type)} · ${escHtml(r.id)}</span></div>
+            <label class="flex items-center gap-1 font-semibold"><input type="checkbox" id="rule-active-${idx}" ${r.active === false ? '' : 'checked'} /> Active</label>
+          </div>
+          <textarea id="rule-json-${idx}" rows="7" class="w-full font-mono text-[10px] p-1.5 rounded border border-[var(--border)] bg-[var(--card)]">${escHtml(JSON.stringify(Object.fromEntries(Object.entries(r).filter(([k]) => !['id', 'type', 'active', 'label'].includes(k))), null, 1))}</textarea>
+        </div>`).join('');
+      box.dataset.count = String(rules.length);
+    }
+
+    function _setRulesStatus(t) { const el = document.getElementById('rules-status'); if (el) el.textContent = t; }
+
+    async function refreshAfterRuleChange(resp) {
+      const c = resp && resp.result && resp.result.owner_rules && resp.result.owner_rules.counts;
+      _setRulesStatus(c ? `✓ Saved · visible ${c.visible} · hidden by rules ${c.hidden} · penalised ${c.penalised}` : '✓ Saved');
+      MAP_DATA = null;
+      await loadControlCenterData();
+      await loadAreasData();
+      if (!MAP_DATA) { try { const r = await fetch('/api/map'); if (r.ok) MAP_DATA = await r.json(); } catch (e) {} }
+      renderRulesEditor();
+      renderMapLayer();
+    }
+
+    async function postAreaAction(action, outcode) {
+      _setRulesStatus(`⏳ ${action} ${outcode}… re-filtering`);
+      const r = await fetch('/api/owner-rules', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action, outcode }) });
+      const j = await r.json();
+      if (!j.ok) { _setRulesStatus('✕ ' + (j.error || 'failed')); return; }
+      if (LEAFLET_MAP) LEAFLET_MAP.closePopup();
+      await refreshAfterRuleChange(j);
+    }
+
+    async function quickAreaAction(action) {
+      const ocs = (document.getElementById('rules-quick-outcodes').value || '').split(/[\s,;]+/).map(s => s.trim().toUpperCase()).filter(Boolean);
+      for (const oc of ocs) { await postAreaAction(action, oc); }
+    }
+
+    async function saveAllRules() {
+      const rules = (AREAS_DATA && AREAS_DATA.rules) || [];
+      const out = [];
+      for (let i = 0; i < rules.length; i++) {
+        let body;
+        try { body = JSON.parse(document.getElementById('rule-json-' + i).value || '{}'); }
+        catch (e) { _setRulesStatus(`✕ Rule ${rules[i].id}: invalid JSON (${e.message})`); return; }
+        out.push({ id: rules[i].id, type: rules[i].type, label: rules[i].label, active: document.getElementById('rule-active-' + i).checked, ...body });
+      }
+      const section = Object.assign({}, ACTIVE_CONFIG.owner_rules || {}, { rules: out });
+      _setRulesStatus('⏳ Saving & re-filtering…');
+      const r = await fetch('/api/owner-rules', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ owner_rules: section }) });
+      const j = await r.json();
+      if (!j.ok) { _setRulesStatus('✕ ' + (j.error || 'failed')); return; }
+      await refreshAfterRuleChange(j);
+    }
+
+    function togglePrefEditor() {
+      document.getElementById('map-pref-editor').classList.toggle('hidden');
+      renderPrefEditor();
+    }
+
+    function renderPrefEditor() {
+      if (!MAP_DATA) return;
+      const ovs = new Set(MAP_DATA.lifestyle_overrides || []);
+      document.getElementById('map-pref-list').innerHTML = MAP_DATA.preferred_areas.map((pa, idx) => `
+        <div class="p-2 rounded bg-[var(--background)] border border-[var(--border)] flex items-center justify-between gap-2">
+          <div class="truncate"><span class="font-semibold">${escHtml(pa.label)}</span> <span class="font-mono text-[10px] text-[var(--muted-foreground)]">${(pa.outcodes || []).join(',')}</span></div>
+          <div class="flex items-center gap-1 shrink-0">
+            <button onclick="toggleAreaOverride('${escHtml(pa.id)}')" class="px-1.5 py-0.5 rounded text-[10px] ${ovs.has(pa.id) ? 'bg-amber-500/30 text-amber-300 border border-amber-500/50 font-bold' : 'border border-[var(--border)]'}">${ovs.has(pa.id) ? '✨ Override ON' : 'Override'}</button>
+            <button onclick="removePreferredArea(${idx})" class="px-1.5 py-0.5 rounded text-[10px] text-rose-400 border border-rose-500/30">✕</button>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    async function persistMapPrefs(preferred_areas, lifestyle_overrides) {
+      const r = await fetch('/api/map/preferences', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ preferred_areas, lifestyle_overrides }),
+      });
+      if (r.ok) {
+        const mr = await fetch('/api/map');
+        if (mr.ok) MAP_DATA = await mr.json();
+        renderMapLayer();
+      }
+    }
+
+    function toggleAreaOverride(areaId) {
+      const ovs = new Set(MAP_DATA.lifestyle_overrides || []);
+      if (ovs.has(areaId)) ovs.delete(areaId); else ovs.add(areaId);
+      persistMapPrefs(null, Array.from(ovs));
+    }
+
+    function removePreferredArea(idx) {
+      const next = MAP_DATA.preferred_areas.filter((_, i) => i !== idx).map(p => ({ id: p.id, label: p.label, outcodes: p.outcodes, borough: p.borough }));
+      persistMapPrefs(next, null);
+    }
+
+    function addPreferredArea() {
+      const label = (document.getElementById('new-pref-label').value || '').trim();
+      const ocs = (document.getElementById('new-pref-outcodes').value || '').split(',').map(s => s.trim().toUpperCase()).filter(Boolean);
+      const borough = (document.getElementById('new-pref-borough').value || '').trim();
+      if (!label || !ocs.length) return;
+      const id = label.toUpperCase().replace(/[^A-Z0-9]+/g, '_').slice(0, 24);
+      const next = MAP_DATA.preferred_areas.map(p => ({ id: p.id, label: p.label, outcodes: p.outcodes, borough: p.borough })).concat([{ id, label, outcodes: ocs, borough }]);
+      document.getElementById('new-pref-label').value = '';
+      document.getElementById('new-pref-outcodes').value = '';
+      document.getElementById('new-pref-borough').value = '';
+      persistMapPrefs(next, null);
+    }
+
+    // === VISION ACTIVE-LEARNING TRAINER (DUAL-HEAD: EX-COUNCIL/NETTED + CONDITION RED FLAG) ===
+    let VISION_BATCH = [];
+    let VISION_IDX = 0;
+    let VISION_STATUS = null;
+    let VISION_PENDING_RETRAIN = 0;
+    let VISION_SELECTED_PHOTOS = new Map(); // idx -> 'OUTSIDE_UGLY' | 'SUB_FIRST_FLOOR' | 'INSIDE_UGLY' | 'TINY_KITCHEN'
+    let VISION_AUTOSAVE_STATE = ''; // '' | 'saving' | 'saved' | 'error'
+    const VISION_SEEN_STORAGE_KEY = 'pf_v210_vision_seen_pids';
+    let VISION_SEEN_PIDS = new Set();
+    try {
+      const savedSeen = JSON.parse(sessionStorage.getItem(VISION_SEEN_STORAGE_KEY) || '[]');
+      if (Array.isArray(savedSeen)) savedSeen.forEach(p => VISION_SEEN_PIDS.add(String(p)));
+    } catch (_) {}
+
+    function persistVisionSeenPids() {
+      try {
+        sessionStorage.setItem(VISION_SEEN_STORAGE_KEY, JSON.stringify(Array.from(VISION_SEEN_PIDS)));
+      } catch (_) {}
+    }
+
+    function markVisionPidSeen(pid) {
+      if (!pid) return;
+      const s = String(pid);
+      VISION_SEEN_PIDS.delete(s);
+      VISION_SEEN_PIDS.add(s);
+      persistVisionSeenPids();
+    }
+
+    function hydrateCardSavedTags(cur) {
+      VISION_SELECTED_PHOTOS.clear();
+      VISION_AUTOSAVE_STATE = '';
+      if (!cur) return;
+      if (cur._localSelectedMap instanceof Map && cur._localSelectedMap.size > 0) {
+        cur._localSelectedMap.forEach((v, k) => VISION_SELECTED_PHOTOS.set(k, v));
+        VISION_AUTOSAVE_STATE = 'saved';
+        return;
+      }
+      const savedByUrl = cur.saved_photo_tags || {};
+      const allPhotos = cur.photos || [];
+      allPhotos.forEach((p, idx) => {
+        const u = upgradeRmUrl(p.url || '');
+        const lbl = savedByUrl[u] || savedByUrl[p.url || ''];
+        if (lbl && lbl !== 'CLEAN_EXTERIOR' && lbl !== 'CLEAN_INTERIOR') {
+          VISION_SELECTED_PHOTOS.set(idx, lbl);
+        }
+      });
+      if (VISION_SELECTED_PHOTOS.size > 0) VISION_AUTOSAVE_STATE = 'saved';
+    }
+
+    function updateVisionKpiUi(st) {
+      if (!st) return;
+      VISION_STATUS = st;
+      const fb = document.getElementById('vis-tab-flagged');
+      if (fb) fb.textContent = String(st.flagged_ex_council_count ?? 0);
+      const lc = st.label_counts || {};
+      const plc = st.photo_label_counts || {};
+      const outPhotos = (plc.EX_COUNCIL || 0) + (plc.NETTED_UGLY_BALCONY || 0) + (plc.OUTSIDE_UGLY || 0);
+      const bsmtPhotos = (plc.SUB_FIRST_FLOOR || 0);
+      const inPhotos = (plc.INSIDE_UGLY || 0) + (plc.CONDITION_RED_FLAG || 0);
+      const kitPhotos = (plc.TINY_KITCHEN || 0);
+      const cleanPhotos = (plc.CLEAN_EXTERIOR || 0) + (plc.CLEAN_INTERIOR || 0);
+      const kpi = document.getElementById('vis-kpi-line');
+      if (kpi) {
+        kpi.innerHTML = `Embedded: <strong class="text-white">${(st.embedded_properties || 0).toLocaleString()}</strong> · Seen: <strong class="text-sky-300">${(st.seen_count || 0).toLocaleString()}</strong> · Taught Photos: <span class="text-rose-300 font-bold">${outPhotos} Out/Council</span> · <span class="text-orange-300 font-bold">${bsmtPhotos} Bsmt/GF</span> · <span class="text-fuchsia-300 font-bold">${inPhotos} Inside Ugly</span> · <span class="text-yellow-300 font-bold">${kitPhotos} Tiny Kit</span> · <span class="text-emerald-300 font-bold">${cleanPhotos} Clean (${lc.KEEP_GOOD_BUILDING || 0} Flats)</span>`;
+      }
+    }
+
+    async function fetchVisionStatusBadge() {
+      try {
+        const r = await fetch(API_BASE + '/api/vision/status');
+        if (r.ok) {
+          const d = await r.json();
+          if (d.ok) updateVisionKpiUi(d);
+        }
+      } catch (_) {}
+    }
+
+    function resetVisionSeenAndLoad() {
+      VISION_SEEN_PIDS.clear();
+      persistVisionSeenPids();
+      loadVisionBatch();
+    }
+
+    function loadNextFreshVisionBatch() {
+      VISION_BATCH.forEach(x => { if (x?.pid) markVisionPidSeen(x.pid); });
+      loadVisionBatch();
+    }
+
+    function stepVisionCard(delta) {
+      if (!VISION_BATCH.length) return;
+      const curNow = VISION_BATCH[VISION_IDX];
+      if (curNow?.pid && delta > 0) markVisionPidSeen(curNow.pid);
+      const nxt = VISION_IDX + delta;
+      if (nxt < 0) return;
+      if (nxt >= VISION_BATCH.length) {
+        loadNextFreshVisionBatch();
+        return;
+      }
+      VISION_IDX = nxt;
+      hydrateCardSavedTags(VISION_BATCH[VISION_IDX]);
+      renderVisionStage();
+    }
+
+    async function loadVisionBatch() {
+      const stage = document.getElementById('vis-card-stage');
+      const mode = document.getElementById('vis-mode-select')?.value || 'mixed';
+      const exclArr = Array.from(VISION_SEEN_PIDS);
+      if (stage) stage.innerHTML = `<div class="text-center py-10 text-[var(--muted-foreground)] font-mono">Loading 16 fresh property galleries (${escHtml(mode)}, skipping ${exclArr.length} already-seen flats)…</div>`;
+      try {
+        const r = await fetch(`${API_BASE}/api/vision/next-batch`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ limit: 16, mode: mode, exclude_pids: exclArr }),
+        });
+        const d = await r.json();
+        if (!r.ok || !d.ok) throw new Error(d.error || 'Failed to load vision batch');
+        updateVisionKpiUi(d.status);
+        VISION_BATCH = d.batch || [];
+        if (VISION_BATCH.length && VISION_BATCH[0].exhausted_cycle) {
+          VISION_SEEN_PIDS.clear();
+          persistVisionSeenPids();
+        }
+        VISION_IDX = 0;
+        hydrateCardSavedTags(VISION_BATCH[0]);
+        renderVisionStage();
+      } catch (err) {
+        if (stage) stage.innerHTML = `<div class="text-center py-8 text-rose-400 font-mono">Vision API error: ${escHtml(err.message)}</div>`;
+      }
+    }
+
+    function buildSelectedPhotosPayload(cur) {
+      const allPhotos = cur?.photos || [];
+      const selectedArr = [];
+      let hasOut = false, hasBsmt = false, hasIn = false, hasKit = false, hasRoof = false;
+      VISION_SELECTED_PHOTOS.forEach((lbl, idx) => {
+        const p = allPhotos[idx];
+        if (!p) return;
+        if (lbl === 'OUTSIDE_UGLY' || lbl === 'EX_COUNCIL' || lbl === 'NETTED_UGLY_BALCONY') hasOut = true;
+        else if (lbl === 'SUB_FIRST_FLOOR') hasBsmt = true;
+        else if (lbl === 'INSIDE_UGLY' || lbl === 'CONDITION_RED_FLAG') hasIn = true;
+        else if (lbl === 'TINY_KITCHEN') hasKit = true;
+        else if (lbl === 'SLOPED_ROOF_VELUX') hasRoof = true;
+        selectedArr.push({
+          url: p.url || '',
+          label: lbl,
+          image_base64: p.image_base64 || '',
+        });
+      });
+      const overallLbl = selectedArr.length === 0
+        ? 'CLEAR'
+        : (hasOut ? 'OUTSIDE_UGLY' : (hasBsmt ? 'SUB_FIRST_FLOOR' : (hasKit ? 'TINY_KITCHEN' : (hasIn ? 'INSIDE_UGLY' : (hasRoof ? 'SLOPED_ROOF_VELUX' : 'OUTSIDE_UGLY')))));
+      return { overallLbl, selectedArr };
+    }
+
+    async function autoSaveCurrentCardTags() {
+      if (!VISION_BATCH.length || VISION_IDX >= VISION_BATCH.length) return;
+      const cur = VISION_BATCH[VISION_IDX];
+      cur._localSelectedMap = new Map(VISION_SELECTED_PHOTOS);
+      if (!cur._hadSavedOnce && VISION_SELECTED_PHOTOS.size === 0) return;
+      cur._hadSavedOnce = true;
+      VISION_AUTOSAVE_STATE = 'saving';
+      renderVisionStage();
+      const { overallLbl, selectedArr } = buildSelectedPhotosPayload(cur);
+      try {
+        const r = await fetch(API_BASE + '/api/vision/label', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            pid: cur.pid,
+            label: overallLbl,
+            image_url: cur.top_trigger_image_url || '',
+            selected_photos: selectedArr,
+            retrain: false,
+          }),
+        });
+        const d = await r.json();
+        if (r.ok && d.ok) {
+          VISION_AUTOSAVE_STATE = VISION_SELECTED_PHOTOS.size > 0 ? 'saved' : '';
+          if (d.status) updateVisionKpiUi(d.status);
+          VISION_PENDING_RETRAIN += 1;
+        } else {
+          VISION_AUTOSAVE_STATE = 'error';
+        }
+      } catch (_) {
+        VISION_AUTOSAVE_STATE = 'error';
+      }
+      if (VISION_BATCH[VISION_IDX]?.pid === cur.pid) renderVisionStage();
+    }
+
+    function toggleGuiltyPhoto(idx) {
+      const cur = VISION_SELECTED_PHOTOS.get(idx);
+      if (!cur) VISION_SELECTED_PHOTOS.set(idx, 'OUTSIDE_UGLY');
+      else if (cur === 'OUTSIDE_UGLY' || cur === 'EX_COUNCIL' || cur === 'NETTED_UGLY_BALCONY') VISION_SELECTED_PHOTOS.set(idx, 'SUB_FIRST_FLOOR');
+      else if (cur === 'SUB_FIRST_FLOOR') VISION_SELECTED_PHOTOS.set(idx, 'INSIDE_UGLY');
+      else if (cur === 'INSIDE_UGLY' || cur === 'CONDITION_RED_FLAG') VISION_SELECTED_PHOTOS.set(idx, 'TINY_KITCHEN');
+      else if (cur === 'TINY_KITCHEN') VISION_SELECTED_PHOTOS.set(idx, 'SLOPED_ROOF_VELUX');
+      else VISION_SELECTED_PHOTOS.delete(idx);
+      autoSaveCurrentCardTags();
+    }
+
+    function setPhotoTagDirect(ev, idx, targetLbl) {
+      ev.stopPropagation();
+      const cur = VISION_SELECTED_PHOTOS.get(idx);
+      if (cur === targetLbl) VISION_SELECTED_PHOTOS.delete(idx);
+      else VISION_SELECTED_PHOTOS.set(idx, targetLbl);
+      autoSaveCurrentCardTags();
+    }
+
+    function renderVisionStage() {
+      const stage = document.getElementById('vis-card-stage');
+      if (!stage) return;
+      if (!VISION_BATCH.length || VISION_IDX >= VISION_BATCH.length) {
+        stage.innerHTML = `
+          <div class="text-center py-10 space-y-3">
+            <div class="text-sm font-bold text-emerald-400">✓ Batch Complete! Retraining 4-head model &amp; pulling next 16 properties…</div>
+            <button onclick="forceVisionRetrain()" class="px-4 py-2 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] font-bold">⚡ Retrain &amp; Load Next 16 Properties</button>
+          </div>`;
+        return;
+      }
+      const cur = VISION_BATCH[VISION_IDX];
+      const detailUrl = './property.html?pid=' + encodeURIComponent(cur.pid);
+      const selCount = VISION_SELECTED_PHOTOS.size;
+      const allPhotos = cur.photos || [];
+      if (allPhotos.length <= 2 && !cur._hydrated) {
+        cur._hydrated = true;
+        fetch(API_BASE + '/api/property/' + cur.pid)
+          .then(r => r.json())
+          .then(d => {
+            const mp = d?.property?.media?.photos || [];
+            if (mp.length > allPhotos.length) {
+              const existingByUrl = new Map(allPhotos.map(x => [upgradeRmUrl(x.url), x]));
+              cur.photos = mp.map(m => existingByUrl.get(upgradeRmUrl(m.url)) || { url: m.url, caption: m.caption || '' });
+              if (VISION_BATCH[VISION_IDX]?.pid === cur.pid) renderVisionStage();
+            }
+          })
+          .catch(() => {});
+      }
+
+      const photosHtml = allPhotos.map((p, idx) => {
+        const isTrig = p.url && p.url === cur.top_trigger_image_url && (cur.ex_council_prob || 0) >= 0.45;
+        const isCondTrig = p.url && p.url === cur.condition_trigger_image_url && (cur.condition_red_flag_prob || 0) >= 0.55;
+        const isSunkTrig = p.url && p.url === cur.sunken_trigger_url && (cur.sunken_basement_prob || 0) >= 0.55;
+        const isKitTrig = p.url && p.url === cur.tiny_kitchen_trigger_url && (cur.tiny_kitchen_prob || 0) >= 0.55;
+        const imgSrc = p.image_base64 ? p.image_base64 : upgradeRmUrl(p.url);
+        const tag = VISION_SELECTED_PHOTOS.get(idx);
+        let borderCls = isTrig ? 'border-amber-400/80' : (isSunkTrig ? 'border-orange-400/80' : (isKitTrig ? 'border-yellow-400/80' : (isCondTrig ? 'border-fuchsia-400/70' : 'border-[var(--border)] hover:border-slate-400')));
+        let overlayBadge = '';
+        if (tag === 'OUTSIDE_UGLY' || tag === 'EX_COUNCIL' || tag === 'NETTED_UGLY_BALCONY') {
+          borderCls = 'border-rose-500 ring-2 ring-rose-500/70';
+          overlayBadge = `<div class="absolute top-1.5 left-1.5 px-2 py-0.5 rounded bg-rose-600 text-white font-mono font-bold text-[10px] shadow">✓ 🏢 OUTSIDE UGLY / COUNCIL</div>`;
+        } else if (tag === 'SUB_FIRST_FLOOR') {
+          borderCls = 'border-orange-400 ring-2 ring-orange-400/70';
+          overlayBadge = `<div class="absolute top-1.5 left-1.5 px-2 py-0.5 rounded bg-orange-500 text-white font-mono font-bold text-[10px] shadow">✓ ⬇ UNDER 1ST / SUNKEN / NETTED</div>`;
+        } else if (tag === 'INSIDE_UGLY' || tag === 'CONDITION_RED_FLAG') {
+          borderCls = 'border-fuchsia-400 ring-2 ring-fuchsia-500/70';
+          overlayBadge = `<div class="absolute top-1.5 left-1.5 px-2 py-0.5 rounded bg-fuchsia-600 text-white font-mono font-bold text-[10px] shadow">✓ 🚩 INSIDE UGLY / CONDITION</div>`;
+        } else if (tag === 'TINY_KITCHEN') {
+          borderCls = 'border-yellow-400 ring-2 ring-yellow-400/70';
+          overlayBadge = `<div class="absolute top-1.5 left-1.5 px-2 py-0.5 rounded bg-yellow-500 text-slate-950 font-mono font-bold text-[10px] shadow">✓ 🍳 KITCHEN TOO SMALL</div>`;
+        } else if (tag === 'SLOPED_ROOF_VELUX') {
+          borderCls = 'border-indigo-400 ring-2 ring-indigo-400/70';
+          overlayBadge = `<div class="absolute top-1.5 left-1.5 px-2 py-0.5 rounded bg-indigo-500 text-white font-mono font-bold text-[10px] shadow">✓ 📐 ROOF / TILTED WINDOW (-8pt)</div>`;
+        } else if (isTrig) {
+          overlayBadge = `<div class="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded bg-amber-500/90 text-slate-950 font-mono font-bold text-[10px] shadow">🎯 AI Outside Suspect</div>`;
+        } else if (isSunkTrig) {
+          overlayBadge = `<div class="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded bg-orange-500/90 text-white font-mono font-bold text-[10px] shadow">⬇ AI Sunken Suspect</div>`;
+        } else if (isKitTrig) {
+          overlayBadge = `<div class="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded bg-yellow-400/95 text-slate-950 font-mono font-bold text-[10px] shadow">🍳 AI Tiny Kit Suspect</div>`;
+        } else if (isCondTrig) {
+          overlayBadge = `<div class="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded bg-fuchsia-500/90 text-white font-mono font-bold text-[10px] shadow">🚩 AI Inside Suspect</div>`;
+        }
+
+        const isOut = tag === 'OUTSIDE_UGLY' || tag === 'EX_COUNCIL' || tag === 'NETTED_UGLY_BALCONY';
+        const isBsmt = tag === 'SUB_FIRST_FLOOR';
+        const isIn = tag === 'INSIDE_UGLY' || tag === 'CONDITION_RED_FLAG';
+        const isKit = tag === 'TINY_KITCHEN';
+        const isRoof = tag === 'SLOPED_ROOF_VELUX';
+
+        return `
+          <div onclick="toggleGuiltyPhoto(${idx})" class="cursor-pointer select-none relative rounded-xl overflow-hidden border-2 ${borderCls} bg-black/40 flex flex-col transition">
+            ${overlayBadge}
+            ${!p.image_base64 ? `<a href="${escHtml(imgSrc)}" target="_blank" onclick="event.stopPropagation()" title="Open full-size image in new tab" class="absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded bg-black/70 hover:bg-black text-white font-mono text-[10px]">🔍</a>` : ''}
+            <img src="${escHtml(imgSrc)}" class="w-full h-44 object-cover" loading="lazy" />
+            <div class="px-1.5 py-1 bg-[var(--background)] space-y-1">
+              <div class="flex items-center justify-between text-[10px] font-mono">
+                <span class="truncate max-w-[155px] font-semibold">#${idx + 1} ${escHtml(p.caption || '')}</span>
+                <span class="text-[var(--muted-foreground)]">${p.zs_council != null ? `C:${Math.round(p.zs_council*100)}%` : ''}</span>
+              </div>
+              <div class="grid grid-cols-5 gap-0.5 text-[8.5px] font-mono font-bold">
+                <button onclick="setPhotoTagDirect(event,${idx},'OUTSIDE_UGLY')" title="1-click Outside Ugly / Ex-Council" class="py-0.5 rounded border ${isOut ? 'bg-rose-600 text-white border-rose-400' : 'border-rose-500/40 text-rose-300 hover:bg-rose-500/20'}">🏢Out</button>
+                <button onclick="setPhotoTagDirect(event,${idx},'SUB_FIRST_FLOOR')" title="1-click Under 1st Floor / Sunken / Netted" class="py-0.5 rounded border ${isBsmt ? 'bg-orange-500 text-white border-orange-300' : 'border-orange-500/40 text-orange-300 hover:bg-orange-500/20'}">⬇Bsm</button>
+                <button onclick="setPhotoTagDirect(event,${idx},'INSIDE_UGLY')" title="1-click Inside Ugly / Pipes / Stairs in Toilet" class="py-0.5 rounded border ${isIn ? 'bg-fuchsia-600 text-white border-fuchsia-300' : 'border-fuchsia-500/40 text-fuchsia-300 hover:bg-fuchsia-500/20'}">🚩In</button>
+                <button onclick="setPhotoTagDirect(event,${idx},'TINY_KITCHEN')" title="1-click Kitchen Is Too Small" class="py-0.5 rounded border ${isKit ? 'bg-yellow-400 text-slate-950 border-yellow-200' : 'border-yellow-500/40 text-yellow-300 hover:bg-yellow-500/20'}">🍳Kit</button>
+                <button onclick="setPhotoTagDirect(event,${idx},'SLOPED_ROOF_VELUX')" title="1-click Roof Floor / Tilted Velux Window (-8 pts)" class="py-0.5 rounded border ${isRoof ? 'bg-indigo-500 text-white border-indigo-300' : 'border-indigo-500/40 text-indigo-300 hover:bg-indigo-500/20'}">📐Roof</button>
+              </div>
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      const autoSaveBadge = VISION_AUTOSAVE_STATE === 'saving'
+        ? `<span class="px-2 py-0.5 rounded bg-sky-500/20 text-sky-300 font-mono font-bold text-[11px]">⏳ Saving…</span>`
+        : (VISION_AUTOSAVE_STATE === 'saved'
+          ? `<span class="px-2 py-0.5 rounded bg-emerald-500/25 border border-emerald-400/60 text-emerald-300 font-mono font-bold text-[11px]">✓ Auto-Saved (${selCount} photo${selCount === 1 ? '' : 's'})</span>`
+          : (VISION_AUTOSAVE_STATE === 'error'
+            ? `<span class="px-2 py-0.5 rounded bg-rose-500/25 text-rose-300 font-mono font-bold text-[11px]">⚠ Save Error</span>`
+            : ''));
+
+      const floorBadge = cur.floor_tier === 'BASEMENT_OR_LOWER_GROUND'
+        ? `<span class="px-2 py-0.5 rounded bg-orange-500/25 text-orange-300 font-mono font-bold">⬇ Basement / Lower Ground</span>`
+        : (cur.floor_tier === 'GROUND_FLOOR'
+          ? `<span class="px-2 py-0.5 rounded bg-amber-500/25 text-amber-300 font-mono font-bold">⬇ Ground Floor</span>`
+          : (cur.floor_tier === 'UPPER_FLOOR'
+            ? `<span class="px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 font-mono">⬆ Upper Floor</span>`
+            : ''));
+
+      stage.innerHTML = `
+        <div class="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-[var(--border)]">
+          <div class="space-y-1">
+            <div class="flex flex-wrap items-center gap-2">
+              <div class="inline-flex items-center gap-1">
+                <button onclick="stepVisionCard(-1)" ${VISION_IDX <= 0 ? 'disabled' : ''} title="Previous card in batch (← Arrow)" class="px-2 py-0.5 rounded border border-[var(--border)] bg-[var(--background)] hover:bg-[var(--secondary)] disabled:opacity-40 font-mono font-bold">←</button>
+                <span class="px-2 py-0.5 rounded bg-sky-500/20 text-sky-300 font-mono font-bold">Property ${VISION_IDX + 1} / ${VISION_BATCH.length}</span>
+                <button onclick="stepVisionCard(1)" title="Next card (→ Arrow — clicked photo tags are already auto-saved!)" class="px-2 py-0.5 rounded border border-[var(--border)] bg-[var(--background)] hover:bg-[var(--secondary)] font-mono font-bold">→</button>
+              </div>
+              <span class="px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 font-mono">${escHtml(cur.query_reason || '')}</span>
+              ${floorBadge}
+              ${autoSaveBadge}
+              <a href="${detailUrl}" target="_blank" class="text-sm font-bold hover:underline">${escHtml(cur.address)} (${escHtml(cur.postcode || cur.outcode)}) ↗</a>
+              <span class="font-mono text-[11px] text-[var(--muted-foreground)]">${allPhotos.length} Photos</span>
+            </div>
+            <div class="flex flex-wrap items-center gap-3 font-mono text-[11px] text-[var(--muted-foreground)]">
+              <span>Price: <strong class="text-white">£${Math.round(cur.price).toLocaleString()}</strong> (${escHtml(cur.sale_mechanism)})</span>
+              <span>Math v3 Score: <strong class="text-sky-300">${cur.score.toFixed(1)}</strong></span>
+              <span>LSOA Council: <strong class="${cur.lsoa_council_pct >= 30 ? 'text-rose-300' : 'text-emerald-300'}">${cur.lsoa_council_pct}%</strong></span>
+              <span>Affluence: <strong>${cur.lsoa_affluence}</strong></span>
+              <a href="${escHtml(cur.street_view_url || '#')}" target="_blank" class="px-2 py-0.5 rounded bg-indigo-500/20 border border-indigo-400/50 text-indigo-200 font-bold hover:bg-indigo-500/35">📍 Google Street View ↗</a>
+              <a href="${escHtml(cur.url || (String(cur.pid).startsWith('stb_') ? ('https://www.sharetobuy.com/properties/' + String(cur.pid).slice(4) + '/') : ('https://www.rightmove.co.uk/properties/' + cur.pid)))}" target="_blank" class="underline text-[var(--muted-foreground)] hover:text-white">#${escHtml(cur.pid)} ${escHtml(cur.platform || (String(cur.pid).startsWith('stb_') ? 'Share to Buy' : 'Rightmove'))} ↗</a>
+            </div>
+          </div>
+          <div class="flex items-center gap-2 font-mono">
+            <div class="px-3 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--background)] text-right">
+              <div class="text-[10px] text-[var(--muted-foreground)]">Out · Bsmt · In · Kit</div>
+              <div class="text-xs font-bold">
+                <span class="text-rose-400">${Math.round((cur.ex_council_prob || 0) * 100)}%</span> ·
+                <span class="text-orange-300">${Math.round((cur.sunken_basement_prob || 0) * 100)}%</span> ·
+                <span class="text-fuchsia-300">${Math.round((cur.condition_red_flag_prob || 0) * 100)}%</span> ·
+                <span class="text-yellow-300">${Math.round((cur.tiny_kitchen_prob || 0) * 100)}%</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-5 gap-2.5 max-h-[62vh] overflow-y-auto pr-1">
+          ${photosHtml}
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-4 gap-2.5 pt-2 border-t border-[var(--border)]">
+          <button onclick="stepVisionCard(1)" class="py-3 px-3 rounded-xl border-2 ${selCount > 0 ? 'border-emerald-400 bg-emerald-600 text-white shadow-lg' : 'border-[var(--border)] bg-[var(--secondary)] text-white'} font-bold text-left transition">
+            <div class="text-xs font-mono">[Enter / →] ${selCount > 0 ? '✓ Tags Auto-Saved!' : 'Browse Next'}</div>
+            <div class="text-sm mt-0.5">${selCount > 0 ? `Next Card (${selCount} Photo Tag${selCount > 1 ? 's' : ''} Saved) →` : '→ Next Property Card'}</div>
+          </button>
+          <button onclick="submitVisionLabel('KEEP_GOOD_BUILDING')" class="py-3 px-3 rounded-xl border-2 border-emerald-500/60 bg-emerald-500/15 hover:bg-emerald-500/30 text-emerald-200 font-bold text-left transition">
+            <div class="text-xs font-mono text-emerald-300">[Space / Key 3] Keep &amp; Whitelist</div>
+            <div class="text-sm mt-0.5">✅ All Photos Fine — Good Flat</div>
+          </button>
+          <button onclick="submitVisionLabel('OUTSIDE_UGLY')" class="py-3 px-3 rounded-xl border border-rose-500/50 bg-rose-500/10 hover:bg-rose-500/25 text-rose-200 font-semibold text-left transition">
+            <div class="text-xs font-mono text-rose-300">[Key 1] Quick Bldg Exclude</div>
+            <div class="text-sm mt-0.5">🏢 Outside Ugly / Ex-Council</div>
+          </button>
+          <button onclick="submitVisionLabel('SUB_FIRST_FLOOR')" class="py-3 px-3 rounded-xl border border-orange-500/50 bg-orange-500/10 hover:bg-orange-500/25 text-orange-200 font-semibold text-left transition">
+            <div class="text-xs font-mono text-orange-300">[Key 2] Quick Floor Exclude</div>
+            <div class="text-sm mt-0.5">⬇ Under 1st Floor / Basement</div>
+          </button>
+        </div>
+      `;
+    }
+
+    async function submitSelectedGuiltyPhotos() {
+      stepVisionCard(1);
+    }
+
+    async function submitVisionLabel(label, selectedPhotosArr = null) {
+      if (!VISION_BATCH.length || VISION_IDX >= VISION_BATCH.length) return;
+      const cur = VISION_BATCH[VISION_IDX];
+      markVisionPidSeen(cur.pid);
+      VISION_SELECTED_PHOTOS.clear();
+      VISION_AUTOSAVE_STATE = '';
+      VISION_IDX += 1;
+      VISION_PENDING_RETRAIN += 1;
+      const doRetrainNow = (VISION_PENDING_RETRAIN >= 8 || VISION_IDX >= VISION_BATCH.length);
+      if (doRetrainNow) VISION_PENDING_RETRAIN = 0;
+      if (VISION_IDX < VISION_BATCH.length) hydrateCardSavedTags(VISION_BATCH[VISION_IDX]);
+      renderVisionStage();
+      try {
+        const r = await fetch(API_BASE + '/api/vision/label', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            pid: cur.pid,
+            label: label,
+            image_url: cur.top_trigger_image_url || '',
+            selected_photos: selectedPhotosArr,
+            retrain: doRetrainNow,
+          }),
+        });
+        const d = await r.json();
+        if (r.ok && d.ok && d.status) updateVisionKpiUi(d.status);
+        if (VISION_IDX >= VISION_BATCH.length) {
+          await forceVisionRetrain();
+        }
+      } catch (_) {}
+    }
+
+    async function forceVisionRetrain() {
+      const btn = document.getElementById('btn-vis-retrain');
+      if (btn) btn.textContent = '⏳ Retraining All 4 Heads (<0.25s)…';
+      try {
+        const r = await fetch(API_BASE + '/api/vision/retrain', { method: 'POST' });
+        const d = await r.json();
+        if (r.ok && d.ok) {
+          VISION_PENDING_RETRAIN = 0;
+          updateVisionKpiUi(d.status);
+          const ir = await fetch(API_BASE + '/api/items', { cache: 'no-store' });
+          if (ir.ok) {
+            const payload = await ir.json();
+            ITEMS = payload.items || [];
+            ITEMS.forEach(it => { it.score = it[activeProfile]; });
+      const lrbEl = document.getElementById('low-rent-bypass-count');
+      if (lrbEl) lrbEl.textContent = String(ITEMS.filter(x => x.is_low_rent_bypass).length);
+            VAULT_BREAKDOWN = payload.vault_breakdown || [];
+            document.getElementById('hf-tab-hidden').textContent = String(payload.hidden_by_hard_filters || 0);
+            hydrateHardFilterForm();
+            render(true);
+          }
+          await loadNextFreshVisionBatch();
+        }
+      } catch (_) {}
+      if (btn) btn.textContent = '⚡ Retrain All 4 Heads & Refresh (<0.25s)';
+    }
+
+    document.addEventListener('keydown', (ev) => {
+      const visPanel = document.getElementById('panel-vision');
+      if (!visPanel || visPanel.classList.contains('hidden')) return;
+      if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName || '')) return;
+      if (ev.key === 'Enter' || ev.key === 'ArrowRight') {
+        ev.preventDefault();
+        stepVisionCard(1);
+      } else if (ev.key === 'ArrowLeft') {
+        ev.preventDefault();
+        stepVisionCard(-1);
+      } else if (ev.key === ' ' || ev.key === '3') {
+        ev.preventDefault();
+        submitVisionLabel('KEEP_GOOD_BUILDING');
+      } else if (ev.key === '1') {
+        submitVisionLabel('OUTSIDE_UGLY');
+      } else if (ev.key === '2') {
+        submitVisionLabel('SUB_FIRST_FLOOR');
+      } else if (ev.key === '4') {
+        submitVisionLabel('UNSURE_INTERIOR_ONLY');
+      }
+    });
+
+    // Cmd+V Street View Screenshot Paste support directly onto the active Vision card (auto-saves immediately)!
+    document.addEventListener('paste', (ev) => {
+      const visPanel = document.getElementById('panel-vision');
+      if (!visPanel || visPanel.classList.contains('hidden')) return;
+      if (!VISION_BATCH.length || VISION_IDX >= VISION_BATCH.length) return;
+      const items = ev.clipboardData?.items || [];
+      for (const item of items) {
+        if (item.type && item.type.startsWith('image/')) {
+          const blob = item.getAsFile();
+          if (!blob) continue;
+          const reader = new FileReader();
+          reader.onload = () => {
+            const cur = VISION_BATCH[VISION_IDX];
+            if (!cur) return;
+            cur.photos = cur.photos || [];
+            const newIdx = cur.photos.length;
+            cur.photos.push({
+              url: '',
+              image_base64: String(reader.result || ''),
+              caption: '📍 Street View Paste',
+            });
+            VISION_SELECTED_PHOTOS.set(newIdx, 'OUTSIDE_UGLY');
+            autoSaveCurrentCardTags();
+          };
+          reader.readAsDataURL(blob);
+          break;
+        }
+      }
+    });
+
+    loadControlCenterData();
+    fetchVisionStatusBadge();
+  </script>
+</body>
+</html>

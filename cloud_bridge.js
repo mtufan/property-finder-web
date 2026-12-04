@@ -1,0 +1,860 @@
+(function () {
+  'use strict';
+
+  const SUPABASE_URL = 'https://ilknoapnsnnqtvchzelb.supabase.co';
+  const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_yLoD7euTl1Gowq-CXPNIFw_hYNFr8xG';
+  const BUNDLES_BUCKET = 'pf-web-bundles';
+  const PHOTOS_BUCKET = 'pf-viewing-photos';
+  const IDB_NAME = 'pf_cloud_cache_v1';
+  const IDB_STORE = 'bundles';
+  const DEFAULT_EMAIL = '';
+
+  const params = new URLSearchParams(window.location.search);
+  const forceCloud = params.get('cloud') === '1';
+  const isLocalHost = window.location.hostname === '127.0.0.1' || window.location.hostname === 'localhost';
+  const IS_CLOUD = forceCloud || !isLocalHost;
+
+  if (!IS_CLOUD) {
+    window.PFCloud = { isCloudMode: false };
+    return;
+  }
+
+  const ENQUIRY_STAGE_META = {
+    SHORTLISTED: { num: '0', label: '0 · ★ Shortlisted', short: 'Shortlisted' },
+    ENQUIRED_MAILED: { num: '1.1', label: '1.1 · ✉ Emailed / Portal', short: '1.1 Emailed' },
+    ENQUIRED_CALLED: { num: '1.2', label: '1.2 · 📞 Called Agent', short: '1.2 Called' },
+    WAITING_REPLY: { num: '2.0', label: '2.0 · ⏳ Waiting Reply', short: '2.0 Waiting' },
+    VIEWING_BOOKED: { num: '2.5', label: '2.5 · 📅 Viewing Booked', short: '2.5 Booked' },
+    VIEWED_SEEN: { num: '3.0', label: '3.0 · 👁 Viewed / Seen', short: '3.0 Seen' },
+    OFFER_MADE: { num: '4.0', label: '4.0 · 💷 Offer Made', short: '4.0 Offer Made' },
+    OFFER_REJECTED: { num: '5.0', label: '5.0 · ✗ Rejected / Outbid', short: '5.0 Rejected' },
+    OFFER_APPROVED: { num: '6.0', label: '6.0 · ✓ Offer Approved', short: '6.0 Approved' },
+  };
+
+  function escHtml(s) {
+    return String(s ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  // Deterministic 32-bit FNV-1a shard ID (matches Python `compute_detail_shard_id` 1:1)
+  function computeDetailShardId(pid, numShards = 64) {
+    const bytes = new TextEncoder().encode(String(pid || '').trim());
+    let h = 0x811c9dc5;
+    for (let i = 0; i < bytes.length; i++) {
+      h ^= bytes[i];
+      h = Math.imul(h, 0x01000193) >>> 0;
+    }
+    return (h % numShards).toString(16).padStart(2, '0');
+  }
+
+  function jsonResponse(obj, status = 200) {
+    return new Response(JSON.stringify(obj), {
+      status,
+      headers: { 'Content-Type': 'application/json; charset=utf-8' },
+    });
+  }
+
+  const origFetch = window.fetch.bind(window);
+  let sbClient = null;
+  let currentUser = null;
+  let manifestPromise = null;
+  const memJsonCache = new Map();
+
+  function getClient() {
+    if (!sbClient) {
+      if (!window.supabase || !window.supabase.createClient) {
+        throw new Error('Supabase JS client not loaded');
+      }
+      sbClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
+        auth: { persistSession: true, autoRefreshToken: true },
+      });
+    }
+    return sbClient;
+  }
+
+  // --- IndexedDB Bundle Cache ---
+  function openIdb() {
+    return new Promise((resolve, reject) => {
+      if (!window.indexedDB) return resolve(null);
+      const req = indexedDB.open(IDB_NAME, 1);
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains(IDB_STORE)) {
+          db.createObjectStore(IDB_STORE, { keyPath: 'path' });
+        }
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => resolve(null);
+    });
+  }
+
+  async function idbGet(path) {
+    const db = await openIdb();
+    if (!db) return null;
+    return new Promise((resolve) => {
+      const tx = db.transaction(IDB_STORE, 'readonly');
+      const req = tx.objectStore(IDB_STORE).get(path);
+      req.onsuccess = () => resolve(req.result || null);
+      req.onerror = () => resolve(null);
+    });
+  }
+
+  async function idbPut(rec) {
+    const db = await openIdb();
+    if (!db) return;
+    return new Promise((resolve) => {
+      const tx = db.transaction(IDB_STORE, 'readwrite');
+      tx.objectStore(IDB_STORE).put(rec);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+    });
+  }
+
+  async function idbClear() {
+    const db = await openIdb();
+    if (!db) return;
+    return new Promise((resolve) => {
+      const tx = db.transaction(IDB_STORE, 'readwrite');
+      tx.objectStore(IDB_STORE).clear();
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+    });
+  }
+
+  async function gunzipBlobToJson(blob) {
+    if (typeof DecompressionStream === 'function') {
+      const ds = new DecompressionStream('gzip');
+      const stream = blob.stream().pipeThrough(ds);
+      const text = await new Response(stream).text();
+      return JSON.parse(text);
+    }
+    const text = await blob.text();
+    return JSON.parse(text);
+  }
+
+  async function getManifest() {
+    if (!manifestPromise) {
+      manifestPromise = (async () => {
+        const sb = getClient();
+        const { data, error } = await sb.storage.from(BUNDLES_BUCKET).download('manifest.json');
+        if (error || !data) throw new Error(error?.message || 'Could not download manifest.json');
+        return JSON.parse(await data.text());
+      })();
+    }
+    return manifestPromise;
+  }
+
+  async function fetchBundleJson(path) {
+    if (memJsonCache.has(path)) return memJsonCache.get(path);
+    const manifest = await getManifest();
+    const meta = (manifest.objects || {})[path];
+    if (!meta) throw new Error(`Bundle object missing in manifest: ${path}`);
+    const expectedSha = meta.sha256;
+
+    const cached = await idbGet(path);
+    if (cached && cached.sha256 === expectedSha && cached.data) {
+      memJsonCache.set(path, cached.data);
+      return cached.data;
+    }
+
+    const sb = getClient();
+    const { data, error } = await sb.storage.from(BUNDLES_BUCKET).download(path);
+    if (error || !data) throw new Error(error?.message || `Failed to download ${path}`);
+    const parsed = path.endsWith('.gz') ? await gunzipBlobToJson(data) : JSON.parse(await data.text());
+    await idbPut({ path, sha256: expectedSha, data: parsed, cached_at: Date.now() });
+    memJsonCache.set(path, parsed);
+    return parsed;
+  }
+
+  // --- Auth Overlay ---
+  let authReadyResolve = null;
+  const authReadyPromise = new Promise((res) => {
+    authReadyResolve = res;
+  });
+
+  function showToast(msg, tone = 'info') {
+    let el = document.getElementById('pf-cloud-toast');
+    if (!el) {
+      el = document.createElement('div');
+      el.id = 'pf-cloud-toast';
+      el.className = 'fixed bottom-4 right-4 z-[9999] max-w-sm px-3.5 py-2.5 rounded-xl border text-xs font-semibold shadow-2xl transition-opacity';
+      document.body.appendChild(el);
+    }
+    el.className =
+      'fixed bottom-4 right-4 z-[9999] max-w-sm px-3.5 py-2.5 rounded-xl border text-xs font-semibold shadow-2xl ' +
+      (tone === 'error'
+        ? 'bg-rose-950/95 border-rose-500/60 text-rose-200'
+        : 'bg-slate-900/95 border-sky-500/60 text-sky-200');
+    el.textContent = msg;
+    el.style.display = 'block';
+    clearTimeout(el._t);
+    el._t = setTimeout(() => {
+      el.style.display = 'none';
+    }, 4500);
+  }
+
+  function renderLoginModal(errMsg = '') {
+    let modal = document.getElementById('pf-cloud-auth-modal');
+    if (!modal) {
+      modal = document.createElement('div');
+      modal.id = 'pf-cloud-auth-modal';
+      modal.className = 'fixed inset-0 z-[10000] bg-slate-950/95 backdrop-blur-sm flex items-center justify-center p-4';
+      document.body.appendChild(modal);
+    }
+    modal.innerHTML = `
+      <div class="w-full max-w-sm bg-slate-900 border border-slate-700 rounded-2xl p-6 space-y-4 shadow-2xl text-slate-100">
+        <div class="space-y-1">
+          <div class="inline-flex items-center gap-2 px-2.5 py-0.5 rounded-full bg-sky-500/20 text-sky-300 text-[11px] font-mono font-bold">☁ PROPERTY_FINDER Cloud</div>
+          <h2 class="text-lg font-bold">Sign in to Your Private Vault</h2>
+          <p class="text-xs text-slate-400">Protected by Supabase Auth &amp; single-owner Row-Level Security.</p>
+        </div>
+        <form id="pf-cloud-login-form" class="space-y-3 text-xs">
+          <label class="block space-y-1">
+            <span class="text-slate-300 font-semibold">Email</span>
+            <input id="pf-login-email" type="email" required value="${escHtml(DEFAULT_EMAIL)}" placeholder="you@example.com" class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-slate-100 outline-none focus:border-sky-500" />
+          </label>
+          <label class="block space-y-1">
+            <span class="text-slate-300 font-semibold">Password</span>
+            <input id="pf-login-password" type="password" required placeholder="Enter your password" class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-slate-100 outline-none focus:border-sky-500" />
+          </label>
+          ${errMsg ? `<div class="p-2 rounded-lg bg-rose-500/15 border border-rose-500/40 text-rose-300 text-[11px]">${escHtml(errMsg)}</div>` : ''}
+          <button type="submit" id="pf-login-submit" class="w-full py-2.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-bold">Sign In</button>
+        </form>
+      </div>
+    `;
+    modal.style.display = 'flex';
+    const form = document.getElementById('pf-cloud-login-form');
+    form.onsubmit = async (ev) => {
+      ev.preventDefault();
+      const btn = document.getElementById('pf-login-submit');
+      btn.disabled = true;
+      btn.textContent = 'Signing in…';
+      try {
+        const email = document.getElementById('pf-login-email').value.trim();
+        const password = document.getElementById('pf-login-password').value;
+        const { data, error } = await getClient().auth.signInWithPassword({ email, password });
+        if (error || !data.session) throw new Error(error?.message || 'Sign in failed');
+        currentUser = data.session.user;
+        modal.remove();
+        injectCloudControls();
+        if (authReadyResolve) {
+          authReadyResolve(currentUser);
+          authReadyResolve = null;
+        }
+      } catch (err) {
+        renderLoginModal(err.message || 'Invalid credentials');
+      }
+    };
+  }
+
+  function injectCloudControls() {
+    if (document.getElementById('pf-cloud-controls')) return;
+    const bar = document.createElement('div');
+    bar.id = 'pf-cloud-controls';
+    bar.className = 'w-full max-w-[1920px] mx-auto mb-2 px-3 py-2 rounded-xl bg-sky-950/50 border border-sky-500/40 flex flex-wrap items-center justify-between gap-2 text-xs';
+    bar.innerHTML = `
+      <div class="flex flex-wrap items-center gap-2">
+        <span class="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 font-mono font-bold text-[11px]">☁ Cloud Live</span>
+        <span class="text-slate-300 font-mono text-[11px] truncate max-w-[200px]">${escHtml(currentUser?.email || '')}</span>
+      </div>
+      <div class="flex flex-wrap items-center gap-1.5 text-[11px]">
+        <button id="pf-btn-agent-cmd" class="px-2.5 py-1 rounded-lg bg-indigo-500/25 hover:bg-indigo-500/40 border border-indigo-400/50 text-indigo-200 font-semibold">🤖 Ask Mac Agent</button>
+        <button id="pf-btn-change-pw" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-200 font-semibold">🔑 Password</button>
+        <button id="pf-btn-refresh-cloud" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-200 font-semibold">↻ Refresh Cloud</button>
+        <button id="pf-btn-signout" class="px-2.5 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/35 border border-rose-500/40 text-rose-200 font-semibold">Sign Out</button>
+      </div>
+    `;
+    document.body.insertBefore(bar, document.body.firstChild);
+
+    document.getElementById('pf-btn-agent-cmd').onclick = openAgentCommandModal;
+    document.getElementById('pf-btn-change-pw').onclick = async () => {
+      const np = window.prompt('Enter your new password (min 8 characters):');
+      if (!np || np.trim().length < 8) {
+        if (np !== null) showToast('Password must be at least 8 characters.', 'error');
+        return;
+      }
+      const { error } = await getClient().auth.updateUser({ password: np.trim() });
+      if (error) showToast('Password update failed: ' + error.message, 'error');
+      else showToast('✓ Password updated successfully.');
+    };
+    document.getElementById('pf-btn-refresh-cloud').onclick = async () => {
+      manifestPromise = null;
+      memJsonCache.clear();
+      await idbClear();
+      window.location.reload();
+    };
+    document.getElementById('pf-btn-signout').onclick = async () => {
+      await getClient().auth.signOut();
+      window.location.reload();
+    };
+  }
+
+  async function openAgentCommandModal() {
+    let modal = document.getElementById('pf-agent-cmd-modal');
+    if (!modal) {
+      modal = document.createElement('div');
+      modal.id = 'pf-agent-cmd-modal';
+      modal.className = 'fixed inset-0 z-[9998] bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4';
+      document.body.appendChild(modal);
+    }
+    const sb = getClient();
+    const { data: cmds } = await sb
+      .from('pf_web_agent_commands')
+      .select('*')
+      .order('created_at', { ascending: false })
+      .limit(10);
+
+    const listHtml = (cmds || []).length
+      ? cmds
+          .map((c) => {
+            const stCls =
+              c.status === 'DONE'
+                ? 'text-emerald-300 bg-emerald-500/20'
+                : c.status === 'FAILED'
+                ? 'text-rose-300 bg-rose-500/20'
+                : 'text-amber-300 bg-amber-500/20';
+            return `<div class="p-2 rounded-lg bg-slate-950 border border-slate-700 text-[11px] space-y-0.5">
+              <div class="flex justify-between font-mono"><span class="px-1.5 py-0.5 rounded ${stCls} font-bold">${escHtml(c.status)}</span><span class="text-slate-400">${String(c.created_at || '').slice(0, 16).replace('T', ' ')}</span></div>
+              <div class="font-semibold text-slate-100">${escHtml(c.command_text)}</div>
+              ${c.result_summary ? `<div class="text-slate-400 font-mono">${escHtml(c.result_summary)}</div>` : ''}
+            </div>`;
+          })
+          .join('')
+      : '<div class="text-xs text-slate-400 italic">No queued commands yet.</div>';
+
+    modal.innerHTML = `
+      <div class="w-full max-w-lg bg-slate-900 border border-slate-700 rounded-2xl p-5 space-y-3 text-slate-100 shadow-2xl">
+        <div class="flex items-center justify-between">
+          <h3 class="text-sm font-bold">🤖 Ask Mac Agent / Queue Command</h3>
+          <button onclick="document.getElementById('pf-agent-cmd-modal').remove()" class="px-2 py-0.5 rounded bg-slate-800 text-slate-300 text-xs">✕</button>
+        </div>
+        <p class="text-[11px] text-slate-400">Queue requests for your Mac (e.g. <code>Run 3-day Rightmove scan</code>, <code>Raise 1-bed budget to £2,050</code>). Area Exclude/Flex rules run automatically on next <code>sync-cloud</code>.</p>
+        <textarea id="pf-agent-cmd-input" rows="2" placeholder="Describe what you want your Mac agent to run…" class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs text-slate-100"></textarea>
+        <div class="flex justify-end gap-2">
+          <button onclick="document.getElementById('pf-agent-cmd-modal').remove()" class="px-3 py-1.5 rounded-lg bg-slate-800 text-xs">Close</button>
+          <button id="pf-agent-cmd-send" class="px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold">Queue Request</button>
+        </div>
+        <div class="space-y-1.5 max-h-56 overflow-y-auto pt-2 border-t border-slate-800">${listHtml}</div>
+      </div>
+    `;
+    document.getElementById('pf-agent-cmd-send').onclick = async () => {
+      const txt = document.getElementById('pf-agent-cmd-input').value.trim();
+      if (!txt) return;
+      await submitAgentCommand(txt, 'GENERAL', {});
+      openAgentCommandModal();
+    };
+  }
+
+  async function initAuth() {
+    const sb = getClient();
+    const { data } = await sb.auth.getSession();
+    if (data && data.session && data.session.user) {
+      currentUser = data.session.user;
+      if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', injectCloudControls);
+      } else {
+        injectCloudControls();
+      }
+      if (authReadyResolve) {
+        authReadyResolve(currentUser);
+        authReadyResolve = null;
+      }
+      return currentUser;
+    }
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', () => renderLoginModal(''));
+    } else {
+      renderLoginModal('');
+    }
+    return authReadyPromise;
+  }
+
+  const authInitPromise = initAuth();
+
+  async function ensureUser() {
+    if (currentUser) return currentUser;
+    return authInitPromise;
+  }
+
+  // --- Cloud Data Operations ---
+  async function loadLiveMaps() {
+    const user = await ensureUser();
+    const sb = getClient();
+    const [decsRes, enqsRes, notesRes, prefsRes] = await Promise.all([
+      sb.from('pf_web_decisions').select('*').eq('owner_user_id', user.id),
+      sb.from('pf_web_enquiries').select('*').eq('owner_user_id', user.id),
+      sb.from('pf_web_notes').select('*').eq('owner_user_id', user.id).order('created_at', { ascending: false }),
+      sb.from('pf_web_user_prefs').select('*').eq('owner_user_id', user.id).maybeSingle(),
+    ]);
+    return {
+      decisions: decsRes.data || [],
+      enquiries: enqsRes.data || [],
+      notes: notesRes.data || [],
+      prefs: prefsRes.data || null,
+    };
+  }
+
+  function formatEnquiryRow(e) {
+    if (!e) return null;
+    const st = String(e.enquiry_stage || 'SHORTLISTED').toUpperCase();
+    const meta = ENQUIRY_STAGE_META[st] || { num: '', label: st, short: st };
+    return {
+      enquiry_stage: st,
+      stage_label: meta.label,
+      stage_short: meta.short,
+      contact_channel: e.contact_channel || null,
+      agent_contact_name: e.agent_contact_name || null,
+      agent_contact_phone: e.agent_contact_phone || null,
+      has_competing_offer: Boolean(e.has_competing_offer),
+      viewing_at: e.viewing_at || null,
+      offer_amount_gbp: e.offer_amount_gbp != null ? Number(e.offer_amount_gbp) : null,
+      next_followup_at: e.next_followup_at || null,
+      updated_at: e.updated_at,
+    };
+  }
+
+  function formatNoteRow(n) {
+    return {
+      id: n.id,
+      note_kind: n.note_kind || 'MANUAL_NOTE',
+      stage_at_note: n.stage_at_note || '',
+      note_body: n.note_body || '',
+      created_at: n.created_at,
+    };
+  }
+
+  async function handleGetItems() {
+    const [base, live] = await Promise.all([fetchBundleJson('items.json.gz'), loadLiveMaps()]);
+    const decByPid = new Map(live.decisions.map((d) => [String(d.pid), d]));
+    const enqByPid = new Map(live.enquiries.map((e) => [String(e.pid), formatEnquiryRow(e)]));
+    const notesByPid = new Map();
+    for (const n of live.notes) {
+      const pid = String(n.pid);
+      if (!notesByPid.has(pid)) notesByPid.set(pid, []);
+      notesByPid.get(pid).push(formatNoteRow(n));
+    }
+
+    if (live.prefs) {
+      try {
+        if (Array.isArray(live.prefs.saved_searches) && live.prefs.saved_searches.length) {
+          localStorage.setItem('pf_v2_saved_searches_v1', JSON.stringify(live.prefs.saved_searches));
+        }
+        if (live.prefs.default_soft_filters && Object.keys(live.prefs.default_soft_filters).length) {
+          localStorage.setItem('pf_v2_default_soft_filters_v1', JSON.stringify(live.prefs.default_soft_filters));
+        }
+      } catch (_) {}
+    }
+
+    const mergedItems = (base.items || []).map((it) => {
+      const pid = String(it.pid);
+      const copy = { ...it };
+      const d = decByPid.get(pid);
+      if (d) {
+        if (d.decision_status === 'FAVOURITE') {
+          copy.status_kind = 'FAVOURITE';
+          copy.status_label = 'Favourite';
+        } else if (d.decision_status === 'REJECTED') {
+          copy.status_kind = 'REJECTED';
+          copy.status_label = 'Disapproved';
+        } else {
+          copy.status_kind = 'ACTIVE';
+          copy.status_label = 'Active';
+        }
+        if (d.reason) copy.status_note = String(d.reason).slice(0, 90);
+      }
+      const eq = enqByPid.get(pid);
+      if (eq) {
+        copy.enquiry = eq;
+        copy.status_label = eq.stage_short;
+      }
+      const nlist = notesByPid.get(pid);
+      if (nlist && nlist.length) {
+        copy.notes = nlist;
+        copy.status_note = nlist[0].note_body.slice(0, 90);
+      }
+      return copy;
+    });
+
+    return jsonResponse({ ...base, items: mergedItems });
+  }
+
+  async function handleGetProperty(pid) {
+    const user = await ensureUser();
+    const cleanPid = decodeURIComponent(String(pid || '').trim());
+    const sid = computeDetailShardId(cleanPid, 64);
+    const sb = getClient();
+
+    const [shardObj, decRes, enqRes, notesRes, photosRes] = await Promise.all([
+      fetchBundleJson(`details/shard_${sid}.json.gz`),
+      sb.from('pf_web_decisions').select('*').eq('owner_user_id', user.id).eq('pid', cleanPid).maybeSingle(),
+      sb.from('pf_web_enquiries').select('*').eq('owner_user_id', user.id).eq('pid', cleanPid).maybeSingle(),
+      sb.from('pf_web_notes').select('*').eq('owner_user_id', user.id).eq('pid', cleanPid).order('created_at', { ascending: false }),
+      sb.from('pf_web_viewing_photos').select('*').eq('owner_user_id', user.id).eq('pid', cleanPid).order('created_at', { ascending: false }),
+    ]);
+
+    const prop = shardObj[cleanPid];
+    if (!prop) return jsonResponse({ ok: false, error: `Property ${cleanPid} not found in cloud bundle.` }, 404);
+    const out = JSON.parse(JSON.stringify(prop));
+
+    if (decRes.data) {
+      out.decision = {
+        status: decRes.data.decision_status,
+        reason: decRes.data.reason || '',
+      };
+    }
+    if (enqRes.data) {
+      out.enquiry = formatEnquiryRow(enqRes.data);
+    }
+    if (notesRes.data && notesRes.data.length) {
+      out.notes = notesRes.data.map(formatNoteRow);
+    }
+
+    const viewingPhotos = photosRes.data || [];
+    out.viewing_photos = [];
+    if (viewingPhotos.length) {
+      const paths = viewingPhotos.map((vp) => vp.storage_path);
+      const { data: signed } = await sb.storage.from(PHOTOS_BUCKET).createSignedUrls(paths, 3600);
+      const urlByPath = new Map((signed || []).map((s) => [s.path, s.signedUrl]));
+      const vpEnriched = viewingPhotos
+        .map((vp) => ({
+          id: vp.id,
+          url: urlByPath.get(vp.storage_path) || '',
+          caption: vp.caption ? `📸 Viewing: ${vp.caption}` : '📸 Viewing Photo',
+          created_at: vp.created_at,
+        }))
+        .filter((x) => x.url);
+      out.viewing_photos = vpEnriched;
+      out.media = out.media || { photos: [], floorplans: [] };
+      out.media.photos = [...vpEnriched.map((v) => ({ url: v.url, caption: v.caption })), ...(out.media.photos || [])];
+      out.media.photo_count = out.media.photos.length;
+    }
+
+    return jsonResponse({ ok: true, property: out });
+  }
+
+  async function handlePostDecision(body) {
+    const user = await ensureUser();
+    const sb = getClient();
+    const pid = String(body.pid || '').trim();
+    const action = String(body.action || body.decision_status || '').toUpperCase();
+    const reason = String(body.reason || '').trim();
+    if (!pid || !['FAVOURITE', 'REJECTED', 'UNREVIEWED'].includes(action)) {
+      return jsonResponse({ ok: false, error: 'Invalid pid or action' }, 400);
+    }
+    const nowIso = new Date().toISOString();
+    const { error } = await sb.from('pf_web_decisions').upsert(
+      {
+        owner_user_id: user.id,
+        pid,
+        decision_status: action,
+        reason,
+        source_origin: 'WEB',
+        updated_at: nowIso,
+      },
+      { onConflict: 'owner_user_id,pid' }
+    );
+    if (error) return jsonResponse({ ok: false, error: error.message }, 400);
+
+    if (reason) {
+      await sb.from('pf_web_notes').insert({
+        owner_user_id: user.id,
+        pid,
+        note_kind: 'OWNER_DECISION_NOTE',
+        stage_at_note: action,
+        note_body: reason,
+        source_origin: 'WEB',
+      });
+    }
+    return jsonResponse({ ok: true, pid, decision_status: action, reason });
+  }
+
+  async function handlePostEnquiry(body) {
+    const user = await ensureUser();
+    const sb = getClient();
+    const pid = String(body.pid || '').trim();
+    const stage = String(body.enquiry_stage || 'SHORTLISTED').trim().toUpperCase();
+    if (!pid || !stage) return jsonResponse({ ok: false, error: 'pid and enquiry_stage required' }, 400);
+
+    const nowIso = new Date().toISOString();
+    const row = {
+      owner_user_id: user.id,
+      pid,
+      enquiry_stage: stage,
+      has_competing_offer: Boolean(body.has_competing_offer),
+      contact_channel: body.contact_channel || null,
+      agent_contact_name: body.agent_contact_name || null,
+      agent_contact_phone: body.agent_contact_phone || null,
+      viewing_at: body.viewing_at || null,
+      offer_amount_gbp: body.offer_amount_gbp !== undefined && body.offer_amount_gbp !== null && body.offer_amount_gbp !== '' ? Number(body.offer_amount_gbp) : null,
+      next_followup_at: body.next_followup_at || null,
+      source_origin: 'WEB',
+      updated_at: nowIso,
+    };
+    const { error } = await sb.from('pf_web_enquiries').upsert(row, { onConflict: 'owner_user_id,pid' });
+    if (error) return jsonResponse({ ok: false, error: error.message }, 400);
+
+    const noteBody = String(body.note_body || '').trim();
+    if (noteBody) {
+      await sb.from('pf_web_notes').insert({
+        owner_user_id: user.id,
+        pid,
+        note_kind: String(body.note_kind || 'MANUAL_NOTE'),
+        stage_at_note: stage,
+        note_body: noteBody,
+        source_origin: 'WEB',
+      });
+    }
+
+    const { data: notesRows } = await sb
+      .from('pf_web_notes')
+      .select('*')
+      .eq('owner_user_id', user.id)
+      .eq('pid', pid)
+      .order('created_at', { ascending: false });
+
+    return jsonResponse({
+      ok: true,
+      pid,
+      enquiry: formatEnquiryRow(row),
+      notes: (notesRows || []).map(formatNoteRow),
+    });
+  }
+
+  async function handlePostNote(body) {
+    const user = await ensureUser();
+    const sb = getClient();
+    const pid = String(body.pid || '').trim();
+    const noteBody = String(body.note_body || '').trim();
+    if (!pid || !noteBody) return jsonResponse({ ok: false, error: 'pid and note_body required' }, 400);
+
+    const { data: inserted, error } = await sb
+      .from('pf_web_notes')
+      .insert({
+        owner_user_id: user.id,
+        pid,
+        note_kind: String(body.note_kind || 'MANUAL_NOTE'),
+        note_body: noteBody,
+        source_origin: 'WEB',
+      })
+      .select()
+      .single();
+    if (error) return jsonResponse({ ok: false, error: error.message }, 400);
+
+    const { data: notesRows } = await sb
+      .from('pf_web_notes')
+      .select('*')
+      .eq('owner_user_id', user.id)
+      .eq('pid', pid)
+      .order('created_at', { ascending: false });
+
+    return jsonResponse({
+      ok: true,
+      pid,
+      note: formatNoteRow(inserted),
+      notes: (notesRows || []).map(formatNoteRow),
+    });
+  }
+
+  async function submitAgentCommand(commandText, commandKind = 'GENERAL', payload = {}) {
+    const user = await ensureUser();
+    const sb = getClient();
+    const { error } = await sb.from('pf_web_agent_commands').insert({
+      owner_user_id: user.id,
+      command_text: commandText,
+      command_kind: commandKind,
+      payload: payload || {},
+      status: 'PENDING',
+    });
+    if (error) {
+      showToast('Could not queue command: ' + error.message, 'error');
+      throw error;
+    }
+    showToast('✓ Queued for Mac Agent (runs on next sync-cloud)');
+  }
+
+  async function saveUserPrefs(savedSearches, defaultSoftFilters) {
+    const user = await ensureUser();
+    const sb = getClient();
+    const patch = { owner_user_id: user.id, updated_at: new Date().toISOString() };
+    if (savedSearches !== undefined) patch.saved_searches = savedSearches;
+    if (defaultSoftFilters !== undefined) patch.default_soft_filters = defaultSoftFilters;
+    await sb.from('pf_web_user_prefs').upsert(patch, { onConflict: 'owner_user_id' });
+  }
+
+  function resizeImageToJpegBlob(file, maxDim = 1600, quality = 0.82) {
+    return new Promise((resolve, reject) => {
+      const img = new Image();
+      const objUrl = URL.createObjectURL(file);
+      img.onload = () => {
+        URL.revokeObjectURL(objUrl);
+        let w = img.naturalWidth || img.width;
+        let h = img.naturalHeight || img.height;
+        if (w > maxDim || h > maxDim) {
+          if (w >= h) {
+            h = Math.round((h * maxDim) / w);
+            w = maxDim;
+          } else {
+            w = Math.round((w * maxDim) / h);
+            h = maxDim;
+          }
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(img, 0, 0, w, h);
+        canvas.toBlob(
+          (blob) => (blob ? resolve(blob) : reject(new Error('Image compression failed'))),
+          'image/jpeg',
+          quality
+        );
+      };
+      img.onerror = () => {
+        URL.revokeObjectURL(objUrl);
+        reject(new Error('Invalid image file'));
+      };
+      img.src = objUrl;
+    });
+  }
+
+  async function uploadViewingPhoto(pid, file, caption = '') {
+    const user = await ensureUser();
+    const sb = getClient();
+    const cleanPid = String(pid || '').trim();
+    const jpegBlob = await resizeImageToJpegBlob(file, 1600, 0.82);
+    const rand = Math.random().toString(36).slice(2, 8);
+    const storagePath = `${user.id}/${cleanPid}/${Date.now()}_${rand}.jpg`;
+
+    const { error: upErr } = await sb.storage
+      .from(PHOTOS_BUCKET)
+      .upload(storagePath, jpegBlob, { contentType: 'image/jpeg', upsert: false });
+    if (upErr) throw new Error(upErr.message);
+
+    const { data: ins, error: dbErr } = await sb
+      .from('pf_web_viewing_photos')
+      .insert({
+        owner_user_id: user.id,
+        pid: cleanPid,
+        storage_path: storagePath,
+        caption: String(caption || '').trim(),
+      })
+      .select()
+      .single();
+    if (dbErr) throw new Error(dbErr.message);
+
+    const { data: signed } = await sb.storage.from(PHOTOS_BUCKET).createSignedUrl(storagePath, 3600);
+    return {
+      id: ins.id,
+      url: signed?.signedUrl || '',
+      caption: ins.caption ? `📸 Viewing: ${ins.caption}` : '📸 Viewing Photo',
+      created_at: ins.created_at,
+    };
+  }
+
+  // --- Fetch Interceptor for `/api/*` ---
+  window.fetch = async function (input, init = {}) {
+    const rawUrl = typeof input === 'string' ? input : input?.url || '';
+    let path = '';
+    try {
+      const u = new URL(rawUrl, window.location.origin);
+      path = u.pathname;
+    } catch (_) {
+      path = rawUrl;
+    }
+
+    if (!path.startsWith('/api/')) {
+      return origFetch(input, init);
+    }
+
+    const method = String((init && init.method) || 'GET').toUpperCase();
+    try {
+      if (path.startsWith('/api/health')) {
+        return jsonResponse({ status: 'ok', version: 'cloud', mode: 'SUPABASE_CLOUD_LIVE' });
+      }
+      if (path.startsWith('/api/vision/status')) {
+        return jsonResponse({ ok: true, total_labeled: 0, flagged_count: 0, cloud_readonly: true });
+      }
+      if (path.startsWith('/api/items')) {
+        return await handleGetItems();
+      }
+      if (path.startsWith('/api/property/')) {
+        const pid = path.split('/api/property/')[1].replace(/^\/+|\/+$/g, '');
+        return await handleGetProperty(pid);
+      }
+      if (path.startsWith('/api/map') && method === 'GET') {
+        await ensureUser();
+        return jsonResponse(await fetchBundleJson('map.json.gz'));
+      }
+      if (path.startsWith('/api/areas')) {
+        await ensureUser();
+        return jsonResponse(await fetchBundleJson('areas.json.gz'));
+      }
+      if (path.startsWith('/api/geo/districts')) {
+        await ensureUser();
+        return jsonResponse(await fetchBundleJson('districts.geojson.gz'));
+      }
+      if (path.startsWith('/api/config') && method === 'GET') {
+        await ensureUser();
+        return jsonResponse(await fetchBundleJson('config.json.gz'));
+      }
+      if (path.startsWith('/api/enquiries') && method === 'GET') {
+        const live = await loadLiveMaps();
+        const enquiries = {};
+        const notes = {};
+        for (const e of live.enquiries) enquiries[String(e.pid)] = formatEnquiryRow(e);
+        for (const n of live.notes) {
+          const p = String(n.pid);
+          if (!notes[p]) notes[p] = [];
+          notes[p].push(formatNoteRow(n));
+        }
+        return jsonResponse({ ok: true, enquiries, notes });
+      }
+
+      const body = init && init.body ? JSON.parse(String(init.body)) : {};
+      if (path.startsWith('/api/decision') && method === 'POST') {
+        return await handlePostDecision(body);
+      }
+      if (path.startsWith('/api/enquiry') && method === 'POST') {
+        return await handlePostEnquiry(body);
+      }
+      if (path.startsWith('/api/note') && method === 'POST') {
+        return await handlePostNote(body);
+      }
+      if (path.startsWith('/api/owner-rules') && method === 'POST') {
+        const label = body.outcode
+          ? `Area rule: ${body.action} ${body.outcode}`
+          : 'Update owner_rules configuration';
+        await submitAgentCommand(label, 'AREA_RULE', body);
+        return jsonResponse({ ok: true, queued_for_mac: true, result: { active_shortlist: 'queued' } });
+      }
+      if (path.startsWith('/api/config') && method === 'POST') {
+        await submitAgentCommand('Update engine_config.json & recompute vault', 'CONFIG_CHANGE', body);
+        return jsonResponse({ ok: true, queued_for_mac: true });
+      }
+
+      return jsonResponse({ ok: false, error: `Endpoint ${path} is local Mac only.` }, 501);
+    } catch (err) {
+      return jsonResponse({ ok: false, error: err?.message || 'Cloud bridge error' }, 500);
+    }
+  };
+
+  window.PFCloud = {
+    isCloudMode: true,
+    uploadViewingPhoto,
+    submitAgentCommand,
+    saveUserPrefs,
+    refreshCloudCache: async () => {
+      manifestPromise = null;
+      memJsonCache.clear();
+      await idbClear();
+    },
+    signOut: async () => {
+      await getClient().auth.signOut();
+      window.location.reload();
+    },
+  };
+})();

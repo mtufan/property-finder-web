@@ -1,0 +1,556 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PROPERTY_FINDER v2.15.0 — Property Detail</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.min.js"></script>
+  <script src="./cloud_bridge.js"></script>
+  <style>
+    :root {
+      --background: #0f172a;
+      --foreground: #f8fafc;
+      --card: #1e293b;
+      --border: #334155;
+      --muted-foreground: #94a3b8;
+      --primary: #3b82f6;
+      --primary-foreground: #ffffff;
+      --secondary: #334155;
+      --secondary-foreground: #f1f5f9;
+    }
+  </style>
+</head>
+<body class="bg-[var(--background)] text-[var(--foreground)] antialiased p-4">
+  <div id="app" class="max-w-6xl mx-auto space-y-4 text-xs">
+    <div id="loading" class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-8 text-center font-mono">
+      Loading on-the-fly property intelligence &amp; high-res gallery…
+    </div>
+  </div>
+
+  <script>
+    const API_BASE = location.protocol.startsWith('http') ? '' : 'http://127.0.0.1:8766';
+    const params = new URLSearchParams(location.search);
+    const PID = params.get('pid') || '';
+    let DATA = null;
+    let galMode = 'photos';
+    let galIdx = 0;
+
+    function fmtGbp(v) {
+      return (v == null || Number.isNaN(Number(v))) ? '—' : '£' + Math.round(Number(v)).toLocaleString();
+    }
+
+    function calcMonthlyMortgage(principal, annualRatePct, years) {
+      if (!principal || principal <= 0) return 0;
+      const r = (annualRatePct / 100) / 12;
+      const n = years * 12;
+      if (r === 0) return principal / n;
+      return principal * (r * Math.pow(1 + r, n)) / (Math.pow(1 + r, n) - 1);
+    }
+
+    async function loadDetail() {
+      const app = document.getElementById('app');
+      if (!PID) {
+        app.innerHTML = `<div class="bg-[var(--card)] border border-red-500/40 rounded-xl p-6 text-red-400">Missing <code>?pid=</code> query parameter.</div>`;
+        return;
+      }
+      try {
+        const res = await fetch(API_BASE + '/api/property/' + encodeURIComponent(PID));
+        const json = await res.json();
+        if (!res.ok || !json.ok) throw new Error(json.error || 'Failed to load property');
+        DATA = json.property;
+        renderPage();
+      } catch (err) {
+        app.innerHTML = `<div class="bg-[var(--card)] border border-red-500/40 rounded-xl p-6 space-y-2"><div class="text-sm font-bold text-red-400">Could not load property #${PID}</div><div class="font-mono text-[var(--muted-foreground)]">${err.message}</div></div>`;
+      }
+    }
+
+    async function saveDecision(action) {
+      let reason = '';
+      if (action === 'FAVOURITE' || action === 'REJECTED') {
+        const promptTxt = action === 'FAVOURITE'
+          ? 'Why is this a favourite? (optional — press OK to leave blank, Cancel to abort)'
+          : 'Why are you disapproving this flat? (optional — press OK to leave blank, Cancel to abort)';
+        const ans = window.prompt(promptTxt, DATA.decision.reason || '');
+        if (ans === null) return;
+        reason = ans.trim();
+      }
+      await fetch(API_BASE + '/api/decision', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ pid: PID, action, reason })
+      });
+      DATA.decision = { status: action, reason };
+      renderPage();
+    }
+
+    async function fetchExactRoute() {
+      const btn = document.getElementById('btn-fetch-route');
+      if (btn) { btn.disabled = true; btn.textContent = 'Fetching TfL route…'; }
+      try {
+        const r = await fetch(API_BASE + '/api/mobility/fetch-exact', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ pid: PID })
+        });
+        const j = await r.json();
+        if (j.ok && j.mobility) {
+          DATA.mobility = j.mobility;
+          renderPage();
+        }
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = '🔄 Fetch Exact TfL Route'; }
+      }
+    }
+
+    function stepGal(d) {
+      const arr = galMode === 'floorplans'
+        ? (DATA.media.floorplans || []).map((u, i) => ({ url: u, caption: `Floorplan ${i + 1}` }))
+        : (DATA.media.photos || []);
+      if (!arr.length) return;
+      galIdx = (galIdx + d + arr.length) % arr.length;
+      updateGalleryDOM();
+    }
+
+    function setGalMode(m) {
+      galMode = m;
+      galIdx = 0;
+      updateGalleryDOM();
+    }
+
+    function updateGalleryDOM() {
+      const arr = galMode === 'floorplans'
+        ? (DATA.media.floorplans || []).map((u, i) => ({ url: u, caption: `Floorplan ${i + 1}` }))
+        : (DATA.media.photos || []);
+      const cur = arr[galIdx] || { url: '', caption: '' };
+      const mainEl = document.getElementById('p2-main-img');
+      if (mainEl) mainEl.src = cur.url || '';
+      const cntEl = document.getElementById('p2-gal-cnt');
+      if (cntEl) cntEl.textContent = arr.length ? `${galMode === 'floorplans' ? 'Floorplan' : 'Photo'} ${galIdx + 1} of ${arr.length}` : 'No photos';
+      const capEl = document.getElementById('p2-gal-cap');
+      if (capEl) capEl.textContent = cur.caption || '';
+      const strip = document.getElementById('p2-thumbs');
+      if (strip) {
+        strip.innerHTML = '';
+        arr.forEach((im, idx) => {
+          const b = document.createElement('button');
+          b.className = 'shrink-0 rounded overflow-hidden border-2 ' + (idx === galIdx ? 'border-[var(--primary)]' : 'border-transparent opacity-65 hover:opacity-100');
+          b.innerHTML = `<img src="${im.url}" class="w-20 h-14 object-cover" loading="lazy" />`;
+          b.onclick = () => { galIdx = idx; updateGalleryDOM(); };
+          strip.appendChild(b);
+        });
+      }
+    }
+
+    function updateWhatIf() {
+      const rate = Number(document.getElementById('wi-rate').value);
+      const depPct = Number(document.getElementById('wi-dep').value);
+      const term = Number(document.getElementById('wi-term').value);
+      document.getElementById('wi-rate-lbl').textContent = rate.toFixed(2) + '%';
+      document.getElementById('wi-dep-lbl').textContent = depPct + '%';
+      document.getElementById('wi-term-lbl').textContent = term + 'y';
+
+      const ask = DATA.critical_terms.asking_price_gbp || 0;
+      const depGbp = ask * (depPct / 100);
+      const loanGbp = Math.max(0, ask - depGbp);
+      const mortMo = calcMonthlyMortgage(loanGbp, rate, term);
+      const soRent = Number(DATA.mortgage_and_cashflow.monthly_so_rent_gbp || 0);
+      const scGr = Number(DATA.mortgage_and_cashflow.monthly_service_charge_and_ground_rent_gbp || 0);
+      const totalMo = mortMo + soRent + scGr;
+
+      document.getElementById('wi-out-dep').textContent = fmtGbp(depGbp);
+      document.getElementById('wi-out-loan').textContent = fmtGbp(loanGbp);
+      document.getElementById('wi-out-mort').textContent = fmtGbp(mortMo) + '/mo';
+      document.getElementById('wi-out-total').textContent = fmtGbp(totalMo) + '/mo';
+    }
+
+    function renderPage() {
+      const id = DATA.identity;
+      const sp = DATA.property_specs;
+      const ct = DATA.critical_terms;
+      const mc = DATA.mortgage_and_cashflow;
+      const sc = DATA.scores;
+      const dec = DATA.decision;
+      document.title = `#${id.pid} — ${id.address} | PROPERTY_FINDER v2.5.0`;
+
+      const decBadge = dec.status === 'FAVOURITE'
+        ? `<span class="px-2.5 py-1 rounded-full bg-amber-500/20 text-amber-300 font-bold">★ Favourite ${dec.reason ? '— ' + dec.reason : ''}</span>`
+        : (dec.status === 'REJECTED'
+          ? `<span class="px-2.5 py-1 rounded-full bg-red-500/20 text-red-300 font-bold">✕ Disapproved ${dec.reason ? '— ' + dec.reason : ''}</span>`
+          : `<span class="px-2.5 py-1 rounded-full bg-emerald-500/20 text-emerald-300 font-mono">Active / Unreviewed</span>`);
+
+      const stationsHtml = (sp.nearest_stations && sp.nearest_stations.length)
+        ? sp.nearest_stations.map(s => `<li class="flex justify-between py-1 border-b border-[var(--border)]/50"><span>🚇 ${s.name}</span><span class="font-mono text-[var(--muted-foreground)]">${s.distance_miles != null ? s.distance_miles + ' mi' : ''}</span></li>`).join('')
+        : `<li class="text-[var(--muted-foreground)]">Station distances not listed on portal</li>`;
+
+      const kfHtml = (sp.key_features && sp.key_features.length)
+        ? sp.key_features.map(k => `<li class="flex items-start gap-1.5"><span>•</span><span>${k}</span></li>`).join('')
+        : `<li class="text-[var(--muted-foreground)]">No key features listed</li>`;
+
+      const clausesHtml = (ct.critical_clauses && ct.critical_clauses.length)
+        ? ct.critical_clauses.map(c => `<div class="p-2 rounded bg-[var(--background)] border border-[var(--border)]"><span class="text-[10px] font-bold uppercase text-sky-400">${c.category}</span><div class="mt-0.5">${c.snippet}</div></div>`).join('')
+        : `<div class="text-[var(--muted-foreground)]">No additional critical financial/lease clauses detected in description text.</div>`;
+
+      const riskHtml = (ct.risk_flags && ct.risk_flags.length)
+        ? ct.risk_flags.map(f => `<span class="px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 font-mono text-[10px]">⚠ ${f}</span>`).join(' ')
+        : `<span class="text-emerald-400 font-mono text-[11px]">✓ No active risk flags</span>`;
+
+      const histHtml = (id.price_history && id.price_history.length)
+        ? id.price_history.map(h => `<div class="flex justify-between font-mono py-1 border-b border-[var(--border)]/50"><span>${(h.observed_at || '').slice(0, 10)} (${h.change_kind})</span><span>${fmtGbp(h.asking_price_gbp)}</span></div>`).join('')
+        : `<div class="text-[var(--muted-foreground)]">Single observation</div>`;
+
+      const pillarHtml = (sc.pillar_steps || []).map(st => {
+        const val = st.output_value != null ? Number(st.output_value) : 0;
+        const pctW = Math.max(4, Math.min(100, Math.round(val)));
+        return `
+          <div class="p-3 rounded-lg bg-[var(--background)] border border-[var(--border)] space-y-1.5">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <span class="font-bold text-xs">${st.label}</span>
+              <div class="flex items-center gap-2 font-mono">
+                <span class="px-2 py-0.5 rounded text-[10px] bg-[var(--secondary)]">${st.provenance}</span>
+                <span class="text-sm font-bold text-sky-400">${st.output_value != null ? Number(st.output_value).toFixed(1) : '—'} ${st.unit}</span>
+              </div>
+            </div>
+            <div class="w-full h-2 rounded-full bg-[var(--secondary)] overflow-hidden">
+              <div class="h-full bg-[var(--primary)]" style="width:${pctW}%"></div>
+            </div>
+            <div class="font-mono text-[11px] text-[var(--muted-foreground)]">Formula: <code>${st.formula_expression}</code></div>
+            <div class="font-mono text-[11px] text-emerald-300">Calculation: <code>${st.substituted_expression}</code></div>
+            ${st.note ? `<div class="text-[11px] text-amber-300">${st.note}</div>` : ''}
+          </div>
+        `;
+      }).join('');
+
+      const finStepsHtml = (mc.financial_steps || []).map(st => `
+        <div class="p-2.5 rounded bg-[var(--background)] border border-[var(--border)] space-y-1 font-mono text-[11px]">
+          <div class="flex justify-between font-sans font-bold"><span>${st.label}</span><span class="font-mono text-sky-400">${st.output_value != null ? st.output_value + ' ' + st.unit : ''}</span></div>
+          <div class="text-[var(--muted-foreground)]">${st.formula_expression}</div>
+          <div class="text-emerald-300">${st.substituted_expression}</div>
+        </div>
+      `).join('');
+
+      const initDepPct = ct.asking_price_gbp && mc.deposit_used_gbp != null
+        ? Math.min(50, Math.max(5, Math.round((mc.deposit_used_gbp / ct.asking_price_gbp) * 100)))
+        : 15;
+      const escHtml = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+      const notesListHtml = (DATA.notes && DATA.notes.length)
+        ? DATA.notes.map(n => `<div class="p-2 rounded bg-[var(--background)] border border-[var(--border)]"><div class="flex justify-between text-[10px] font-mono text-[var(--muted-foreground)]"><span>${escHtml(n.note_kind)}</span><span>${String(n.created_at || '').replace('T',' ').slice(0,16)}</span></div><div class="mt-0.5">${escHtml(n.note_body)}</div></div>`).join('')
+        : '<div class="text-[var(--muted-foreground)] italic">No notes logged yet.</div>';
+
+      document.getElementById('app').innerHTML = `
+        <!-- 1. Hero Header -->
+        <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
+          <div class="space-y-1">
+            <div class="flex flex-wrap items-center gap-2">
+              <a href="./" class="px-2.5 py-1 rounded bg-[var(--secondary)] hover:bg-[var(--primary)] font-semibold">← Back to Listing Table</a>
+              <span class="px-2.5 py-0.5 rounded-full font-mono bg-[var(--primary)] text-[var(--primary-foreground)] font-bold">${id.tier} • ${id.mechanism}</span>
+              <span class="font-mono text-[var(--muted-foreground)]">${id.platform} #${id.pid}</span>
+              ${decBadge}
+            </div>
+            <h1 class="text-lg font-bold">${id.address}</h1>
+            <div class="text-[var(--muted-foreground)] font-mono">${id.postcode} • ${id.area} • ${id.borough || ''} • Listed: ${id.dates.date_display} • Agent: ${id.agency_name}</div>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <button onclick="saveDecision('FAVOURITE')" class="px-3 py-1.5 rounded-lg border border-amber-500/50 text-amber-300 hover:bg-amber-500/15 font-bold">★ Favourite</button>
+            <button onclick="saveDecision('REJECTED')" class="px-3 py-1.5 rounded-lg border border-red-500/50 text-red-300 hover:bg-red-500/15 font-bold">✕ Disapprove</button>
+            ${dec.status !== 'UNREVIEWED' ? `<button onclick="saveDecision('UNREVIEWED')" class="px-3 py-1.5 rounded-lg border border-emerald-500/50 text-emerald-300 font-bold">↺ Reset</button>` : ''}
+            <a href="${id.portal_url}" target="_blank" class="px-3 py-1.5 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] font-bold">Open on ${escHtml(id.platform || 'Portal')} ↗</a>
+          </div>
+        </div>
+
+        <!-- 2. Enquiry Stage Tracker & Live Call Notes (Top for Call-Day UX) -->
+        <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] pb-2">
+            <div>
+              <h2 class="text-sm font-bold">✉ Enquiry Stage &amp; Live Call Notes</h2>
+              <p class="text-[var(--muted-foreground)]">
+                ${id.agency_name ? `<span class="font-mono text-sky-300 font-semibold mr-2">🏢 ${escHtml(id.agency_name)}</span>` : ''}
+                <a href="${id.portal_url}" target="_blank" class="underline text-sky-400 mr-2">${escHtml(id.platform || 'Portal')} ↗</a>
+                Update stage, flag competing offers, and append timestamped notes while speaking with the estate agent.
+              </p>
+            </div>
+            <span id="dp-enq-msg" class="text-[11px] font-mono text-[var(--muted-foreground)]"></span>
+          </div>
+          <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+            <label class="space-y-1">
+              <span class="font-semibold">Enquiry Stage</span>
+              <select id="dp-enq-stage" class="w-full px-2.5 py-1.5 rounded-lg border border-[var(--primary)] bg-[var(--background)] font-bold">
+                ${(DATA.enquiry_stages || []).map(s => `<option value="${s.code}" ${((DATA.enquiry && DATA.enquiry.enquiry_stage) || 'SHORTLISTED') === s.code ? 'selected' : ''}>${s.label}</option>`).join('')}
+              </select>
+            </label>
+            <label class="space-y-1">
+              <span class="font-semibold">Viewing Date / Time</span>
+              <input id="dp-enq-viewing" type="text" value="${escHtml((DATA.enquiry && DATA.enquiry.viewing_at) || '')}" placeholder="e.g. Sat 28 Nov 11:00" class="w-full px-2.5 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--background)] font-mono" />
+            </label>
+            <label class="space-y-1">
+              <span class="font-semibold">Your Offer £</span>
+              <input id="dp-enq-offer" type="number" step="500" value="${(DATA.enquiry && DATA.enquiry.offer_amount_gbp != null) ? DATA.enquiry.offer_amount_gbp : ''}" placeholder="e.g. 220000" class="w-full px-2.5 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--background)] font-mono" />
+            </label>
+          </div>
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <label class="flex items-center gap-2 px-3 py-1.5 rounded-lg border border-amber-500/40 bg-amber-500/10 text-amber-300 font-semibold cursor-pointer">
+              <input id="dp-enq-competing" type="checkbox" ${(DATA.enquiry && DATA.enquiry.has_competing_offer) ? 'checked' : ''} />
+              <span>⚠ Competing Offer / Under Offer Elsewhere</span>
+            </label>
+            <button onclick="saveDetailEnquiry()" class="px-4 py-1.5 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] font-bold">Save Stage &amp; Note</button>
+          </div>
+          <textarea id="dp-enq-note" rows="2" placeholder="Add a timestamped call/email/viewing note…" class="w-full px-2.5 py-2 rounded-lg border border-[var(--border)] bg-[var(--background)] text-xs"></textarea>
+          <div id="dp-notes-list" class="space-y-1.5">
+            ${notesListHtml}
+          </div>
+          ${(window.PFCloud && window.PFCloud.isCloudMode) ? `
+          <div class="pt-3 border-t border-[var(--border)] space-y-2">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <span class="font-bold text-xs">📸 Viewing Photos (Phone Camera / Upload)</span>
+              <span id="dp-vp-msg" class="text-[11px] font-mono text-[var(--muted-foreground)]"></span>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+              <input id="dp-vp-caption" type="text" placeholder="Optional caption (e.g. Balcony noise, boiler)" class="flex-1 min-w-[160px] px-2.5 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--background)] text-xs" />
+              <label class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold cursor-pointer text-xs">
+                📷 Take / Upload Photos
+                <input id="dp-vp-file" type="file" accept="image/*" multiple onchange="uploadViewingPhotosInput(this)" class="hidden" />
+              </label>
+            </div>
+            <div id="dp-vp-strip" class="flex flex-wrap gap-2">
+              ${(DATA.viewing_photos || []).map(vp => `<a href="${escHtml(vp.url)}" target="_blank" class="block rounded-lg overflow-hidden border border-[var(--border)]"><img src="${escHtml(vp.url)}" title="${escHtml(vp.caption)}" class="w-20 h-16 object-cover" /></a>`).join('')}
+            </div>
+          </div>` : ''}
+        </div>
+
+        <!-- 2b. Commute & Why This Time? (v2.6.0) -->
+        <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 class="text-sm font-bold">🚇 Commute &amp; Why This Time? <span class="font-mono text-[11px] text-[var(--muted-foreground)]">(${escHtml((DATA.mobility && DATA.mobility.route_provenance) || 'UNKNOWN_ROUTE')})</span></h2>
+              <p class="text-[11px] text-[var(--muted-foreground)]">Finchley Road (09:15 arr, ≤1 bus, bike ≤15m first) &amp; Fastest Central Hub (19:00 dep) · Powered by TfL Open Data</p>
+            </div>
+            <button id="btn-fetch-route" onclick="fetchExactRoute()" class="px-3 py-1.5 rounded-lg bg-[var(--secondary)] hover:bg-[var(--primary)] font-semibold text-xs border border-[var(--border)]">🔄 Fetch Exact TfL Route</button>
+          </div>
+          <div class="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+            <div class="p-3 rounded-lg bg-[var(--background)] border border-[var(--border)]">
+              <div class="text-[var(--muted-foreground)]">To Finchley Road (Work)</div>
+              <div class="text-lg font-bold font-mono">${(DATA.mobility && DATA.mobility.to_work_min != null) ? DATA.mobility.to_work_min + ' min' : 'Unknown'}</div>
+              <div class="text-[11px]">${escHtml((DATA.mobility && DATA.mobility.to_work_label) || '—')}</div>
+              ${(DATA.mobility && DATA.mobility.delta_work_vs_now != null) ? `<div class="text-[11px] font-mono ${DATA.mobility.delta_work_vs_now <= 0 ? 'text-emerald-400' : 'text-amber-300'}">${DATA.mobility.delta_work_vs_now > 0 ? '+' : ''}${DATA.mobility.delta_work_vs_now}m vs N12 8HS</div>` : ''}
+            </div>
+            <div class="p-3 rounded-lg bg-[var(--background)] border border-[var(--border)]">
+              <div class="text-[var(--muted-foreground)]">To City Centre (Best Hub)</div>
+              <div class="text-lg font-bold font-mono">${(DATA.mobility && DATA.mobility.to_centre_min != null) ? DATA.mobility.to_centre_min + ' min' : 'Unknown'}</div>
+              <div class="text-[11px]">${escHtml((DATA.mobility && DATA.mobility.to_centre_hub) || '—')} · ${escHtml((DATA.mobility && DATA.mobility.to_centre_label) || '—')}</div>
+              ${(DATA.mobility && DATA.mobility.delta_centre_vs_now != null) ? `<div class="text-[11px] font-mono ${DATA.mobility.delta_centre_vs_now <= 0 ? 'text-emerald-400' : 'text-amber-300'}">${DATA.mobility.delta_centre_vs_now > 0 ? '+' : ''}${DATA.mobility.delta_centre_vs_now}m vs N12 8HS</div>` : ''}
+            </div>
+            <div class="p-3 rounded-lg bg-[var(--background)] border border-[var(--border)]">
+              <div class="text-[var(--muted-foreground)]">Nearest Station &amp; Walk</div>
+              <div class="text-sm font-bold">${escHtml((DATA.mobility && DATA.mobility.nearest_station) || '—')}</div>
+              <div class="text-[11px] font-mono">${(DATA.mobility && DATA.mobility.walk_min != null) ? DATA.mobility.walk_min + ' min walk' : '—'}</div>
+              ${(DATA.mobility && DATA.mobility.commute_flag) ? `<div class="mt-1 text-[10px] font-mono text-amber-300">⚑ ${escHtml(DATA.mobility.commute_flag)}</div>` : ''}
+            </div>
+          </div>
+          ${(DATA.mobility && DATA.mobility.work_steps && DATA.mobility.work_steps.length) ? `
+            <details class="text-xs">
+              <summary class="cursor-pointer font-semibold text-sky-400">Why this time? (Step-by-step legs to Finchley Rd)</summary>
+              <ul class="mt-2 space-y-1 pl-4 list-disc text-[11px] text-[var(--muted-foreground)]">
+                ${DATA.mobility.work_steps.map(st => `<li><b>${escHtml(st.mode)}</b> (${st.duration_min}m)${st.line_name ? ' · ' + escHtml(st.line_name) : ''}: ${escHtml(st.summary || (st.from_name + ' → ' + st.to_name))}</li>`).join('')}
+              </ul>
+            </details>
+          ` : ''}
+        </div>
+
+        <!-- 3. High-Res Photo Gallery & Floorplan -->
+        <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 space-y-3">
+          <div class="flex items-center justify-between">
+            <div class="flex items-center gap-2">
+              <button onclick="setGalMode('photos')" class="px-3 py-1 rounded bg-[var(--primary)] text-[var(--primary-foreground)] font-bold">Photos (${(DATA.media.photos || []).length})</button>
+              ${(DATA.media.floorplans || []).length ? `<button onclick="setGalMode('floorplans')" class="px-3 py-1 rounded border border-[var(--border)] bg-[var(--background)] font-semibold">Floorplan (${DATA.media.floorplans.length})</button>` : ''}
+            </div>
+            <span id="p2-gal-cnt" class="font-mono text-[var(--muted-foreground)]"></span>
+          </div>
+          <div class="relative flex items-center justify-center bg-black/65 rounded-xl min-h-[380px] max-h-[68vh] overflow-hidden">
+            <button onclick="stepGal(-1)" class="absolute left-3 z-10 px-3.5 py-2 rounded-full bg-black/75 hover:bg-black text-white font-bold text-base">←</button>
+            <img id="p2-main-img" src="" class="max-h-[66vh] max-w-full object-contain" alt="Property photo" />
+            <button onclick="stepGal(1)" class="absolute right-3 z-10 px-3.5 py-2 rounded-full bg-black/75 hover:bg-black text-white font-bold text-base">→</button>
+          </div>
+          <div id="p2-gal-cap" class="text-center text-[var(--muted-foreground)] font-mono"></div>
+          <div id="p2-thumbs" class="flex items-center gap-2 overflow-x-auto pb-1"></div>
+        </div>
+
+        <!-- 3. Key Specs & Critical Lease/Charge Intelligence (No Wall-of-Text Description) -->
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 space-y-3">
+            <h2 class="text-sm font-bold border-b border-[var(--border)] pb-2">Property Specs, Key Features &amp; Stations</h2>
+            <div class="grid grid-cols-3 gap-2 font-mono">
+              <div class="p-2.5 rounded bg-[var(--background)]"><div class="text-[10px] text-[var(--muted-foreground)]">Beds / Baths</div><div class="text-sm font-bold">${sp.bedrooms} bd / ${sp.bathrooms ?? '—'} ba</div></div>
+              <div class="p-2.5 rounded bg-[var(--background)]"><div class="text-[10px] text-[var(--muted-foreground)]">Internal Area</div><div class="text-sm font-bold">${sp.internal_area_sqm != null ? sp.internal_area_sqm + ' m² (' + sp.internal_area_sqft + ' sqft)' : 'Unlisted'}</div></div>
+              <div class="p-2.5 rounded bg-[var(--background)]"><div class="text-[10px] text-[var(--muted-foreground)]">Floor / Lift / Pool</div><div class="text-sm font-bold">Flr ${sp.floor_level ?? '—'} • ${sp.has_lift ? 'Lift ✓' : 'Lift ?'} ${sp.has_pool ? '• 🏊 Pool ✓' : ''}</div></div>
+              <div class="p-2.5 rounded bg-[var(--background)]"><div class="text-[10px] text-[var(--muted-foreground)]">Outdoor Space</div><div class="text-sm font-bold">${sp.outdoor_space_type || 'None stated'}</div></div>
+              <div class="p-2.5 rounded bg-[var(--background)]"><div class="text-[10px] text-[var(--muted-foreground)]">Council Tax</div><div class="text-sm font-bold">Band ${sp.council_tax_band || '—'}</div></div>
+              <div class="p-2.5 rounded bg-[var(--background)]"><div class="text-[10px] text-[var(--muted-foreground)]">Subtype</div><div class="text-sm font-bold">${sp.property_sub_type}</div></div>
+            </div>
+            <div>
+              <h3 class="font-bold mb-1 text-[var(--muted-foreground)]">Key Features (from Rightmove)</h3>
+              <ul class="space-y-1 pl-1">${kfHtml}</ul>
+            </div>
+            <div>
+              <h3 class="font-bold mb-1 text-[var(--muted-foreground)]">Nearest Stations</h3>
+              <ul>${stationsHtml}</ul>
+            </div>
+          </div>
+
+          <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 space-y-3">
+            <h2 class="text-sm font-bold border-b border-[var(--border)] pb-2">Critical Lease, Charges &amp; Extracted Clauses</h2>
+            <div class="grid grid-cols-2 sm:grid-cols-3 gap-2 font-mono">
+              <div class="p-2.5 rounded bg-[var(--background)]"><div class="text-[10px] text-[var(--muted-foreground)]">Asking / Share Price</div><div class="text-sm font-bold text-emerald-400">${fmtGbp(ct.asking_price_gbp)}</div></div>
+              <div class="p-2.5 rounded bg-[var(--background)]"><div class="text-[10px] text-[var(--muted-foreground)]">Full Market Value (FMV)</div><div class="text-sm font-bold">${fmtGbp(ct.full_market_value_gbp)} ${ct.share_pct ? '(' + ct.share_pct + '% share)' : ''}</div></div>
+              <div class="p-2.5 rounded bg-[var(--background)]"><div class="text-[10px] text-[var(--muted-foreground)]">Remaining Lease</div><div class="text-sm font-bold">${ct.lease_years_remaining != null ? Math.round(ct.lease_years_remaining) + ' years' : 'Unverified'}</div></div>
+              <div class="p-2.5 rounded bg-[var(--background)]"><div class="text-[10px] text-[var(--muted-foreground)]">Service Charge</div><div class="text-sm font-bold">${ct.annual_service_charge_gbp != null ? fmtGbp(ct.annual_service_charge_gbp) + '/yr (' + fmtGbp(ct.monthly_service_charge_gbp) + '/mo)' : 'Fallback £150/mo'}</div></div>
+              <div class="p-2.5 rounded bg-[var(--background)]"><div class="text-[10px] text-[var(--muted-foreground)]">Ground Rent</div><div class="text-sm font-bold">${ct.annual_ground_rent_gbp != null ? fmtGbp(ct.annual_ground_rent_gbp) + '/yr' : '£0 / Unstated'}</div></div>
+              <div class="p-2.5 rounded bg-[var(--background)]"><div class="text-[10px] text-[var(--muted-foreground)]">SO Rent on Unsold Equity</div><div class="text-sm font-bold">${ct.monthly_so_rent_gbp != null ? fmtGbp(ct.monthly_so_rent_gbp) + '/mo' + (ct.unsold_equity_rent_rate_pct ? ' (' + Number(ct.unsold_equity_rent_rate_pct).toFixed(2) + '%)' : '') : 'N/A'}</div></div>
+            </div>
+            <div>${riskHtml}</div>
+            <div class="space-y-1.5">
+              <h3 class="font-bold text-[var(--muted-foreground)]">Critical Clauses Extracted from Description (Full Fluff Omitted)</h3>
+              ${clausesHtml}
+            </div>
+            <div>
+              <h3 class="font-bold text-[var(--muted-foreground)] mb-1">Observed Price History</h3>
+              ${histHtml}
+            </div>
+          </div>
+        </div>
+
+        <!-- 4. Mortgage, Monthly Cashflow & Live What-If Calculator -->
+        <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] pb-2">
+            <div>
+              <h2 class="text-sm font-bold">Mortgage &amp; Monthly Cost Breakdown (Active Rate: ${mc.interest_rate_annual_pct}% / ${mc.mortgage_term_years} yrs)</h2>
+              <p class="text-[var(--muted-foreground)]">Exact figures from SQLite evaluation + interactive What-If sliders to test different mortgage rates or deposits on this flat.</p>
+            </div>
+            ${mc.is_auction_guide_estimate ? `<span class="px-2.5 py-1 rounded bg-amber-500/20 text-amber-300 font-bold">⚠ Auction Guide Price — Actual Sale Price Likely Higher</span>` : ''}
+          </div>
+          <div class="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-7 gap-2 font-mono">
+            <div class="p-2.5 rounded bg-[var(--background)]"><div class="text-[10px] text-[var(--muted-foreground)]">Deposit Used</div><div class="text-sm font-bold">${fmtGbp(mc.deposit_used_gbp)}</div></div>
+            <div class="p-2.5 rounded bg-[var(--background)]"><div class="text-[10px] text-[var(--muted-foreground)]">Mortgage Loan</div><div class="text-sm font-bold">${fmtGbp(mc.mortgage_principal_gbp)}</div></div>
+            <div class="p-2.5 rounded bg-[var(--background)]"><div class="text-[10px] text-[var(--muted-foreground)]">Mortgage / mo</div><div class="text-sm font-bold">${fmtGbp(mc.monthly_mortgage_payment_gbp)}/mo</div></div>
+            <div class="p-2.5 rounded bg-[var(--background)]"><div class="text-[10px] text-[var(--muted-foreground)]">SO Rent / mo</div><div class="text-sm font-bold">${fmtGbp(mc.monthly_so_rent_gbp)}/mo</div></div>
+            <div class="p-2.5 rounded bg-[var(--background)]"><div class="text-[10px] text-[var(--muted-foreground)]">Service + GR / mo</div><div class="text-sm font-bold">${fmtGbp(mc.monthly_service_charge_and_ground_rent_gbp)}/mo</div></div>
+            <div class="p-2.5 rounded bg-[var(--primary)]/20 border border-[var(--primary)]"><div class="text-[10px] text-sky-300">Total Monthly Cash</div><div class="text-sm font-bold text-sky-300">${fmtGbp(mc.total_monthly_cash_outflow_gbp)}/mo</div></div>
+            <div class="p-2.5 rounded bg-[var(--background)]"><div class="text-[10px] text-[var(--muted-foreground)]">Upfront Cash (incl SDLT)</div><div class="text-sm font-bold">${fmtGbp(mc.scenario_b2_upfront_cash_gbp)}</div></div>
+          </div>
+
+          <!-- Interactive What-If Rate & Deposit Tester -->
+          <div class="p-3 rounded-xl bg-[var(--background)] border border-[var(--border)] space-y-3">
+            <div class="font-bold text-sky-400">Interactive What-If Mortgage Tester (Preview Only)</div>
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+              <label class="space-y-1">
+                <div class="flex justify-between"><span>Interest Rate</span><span id="wi-rate-lbl" class="font-mono font-bold"></span></div>
+                <input id="wi-rate" type="range" min="3.0" max="7.5" step="0.05" value="${mc.interest_rate_annual_pct}" oninput="updateWhatIf()" class="w-full" />
+              </label>
+              <label class="space-y-1">
+                <div class="flex justify-between"><span>Deposit % of Price</span><span id="wi-dep-lbl" class="font-mono font-bold"></span></div>
+                <input id="wi-dep" type="range" min="5" max="50" step="1" value="${initDepPct}" oninput="updateWhatIf()" class="w-full" />
+              </label>
+              <label class="space-y-1">
+                <div class="flex justify-between"><span>Mortgage Term</span><span id="wi-term-lbl" class="font-mono font-bold"></span></div>
+                <input id="wi-term" type="range" min="15" max="35" step="1" value="${mc.mortgage_term_years}" oninput="updateWhatIf()" class="w-full" />
+              </label>
+            </div>
+            <div class="grid grid-cols-2 md:grid-cols-4 gap-2 font-mono pt-1">
+              <div>Deposit: <strong id="wi-out-dep"></strong></div>
+              <div>Loan: <strong id="wi-out-loan"></strong></div>
+              <div>Mortgage: <strong id="wi-out-mort"></strong></div>
+              <div class="text-emerald-400">New Total Monthly Outflow: <strong id="wi-out-total"></strong></div>
+            </div>
+          </div>
+
+          <details class="pt-1">
+            <summary class="cursor-pointer font-semibold text-[var(--muted-foreground)] hover:text-[var(--foreground)]">Show Step-by-Step Financial Equations (${(mc.financial_steps || []).length} steps)</summary>
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-2 mt-2">${finStepsHtml}</div>
+          </details>
+        </div>
+
+        <!-- 5. White-Box Score Calculation Breakdown -->
+        <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] pb-2">
+            <div>
+              <h2 class="text-sm font-bold">How Scores Are Calculated (White-Box Breakdown)</h2>
+              <p class="text-[var(--muted-foreground)]">Reference Commute Target: <strong>${sc.commute_profile.work_reference_station || 'Finchley Road'} (${sc.commute_profile.target_door_to_door_minutes || 45} min)</strong> • Confidence: <strong>${sc.data_confidence_grade || '—'}</strong> (Range: ${sc.score_lower_bound_100 ?? '—'} – ${sc.score_upper_bound_100 ?? '—'})</p>
+            </div>
+          </div>
+          <div class="grid grid-cols-2 md:grid-cols-4 gap-3 font-mono">
+            <div class="p-3 rounded-lg bg-[var(--primary)]/20 border border-[var(--primary)]"><div class="text-[10px] text-sky-300">Overall Rating</div><div class="text-xl font-bold text-sky-300">${sc.overall ?? '—'}</div></div>
+            <div class="p-3 rounded-lg bg-[var(--background)] border border-[var(--border)]"><div class="text-[10px] text-[var(--muted-foreground)]">Own Home (30/25/20/15/10)</div><div class="text-xl font-bold">${sc.own_home ?? '—'}</div></div>
+            <div class="p-3 rounded-lg bg-[var(--background)] border border-[var(--border)]"><div class="text-[10px] text-[var(--muted-foreground)]">Investment / Rental</div><div class="text-xl font-bold">${sc.investment ?? '—'}</div></div>
+            <div class="p-3 rounded-lg bg-[var(--background)] border border-[var(--border)]"><div class="text-[10px] text-[var(--muted-foreground)]">Bargain / Wildcard</div><div class="text-xl font-bold">${sc.wildcard ?? '—'}</div></div>
+          </div>
+          <div class="space-y-2 pt-1">${pillarHtml}</div>
+        </div>
+      `;
+
+      updateGalleryDOM();
+      updateWhatIf();
+    }
+
+    async function saveDetailEnquiry() {
+      const msg = document.getElementById('dp-enq-msg');
+      const payload = {
+        pid: PID,
+        enquiry_stage: document.getElementById('dp-enq-stage').value,
+        has_competing_offer: document.getElementById('dp-enq-competing').checked,
+        viewing_at: document.getElementById('dp-enq-viewing').value.trim() || null,
+        offer_amount_gbp: document.getElementById('dp-enq-offer').value.trim() || null,
+        note_body: document.getElementById('dp-enq-note').value.trim() || null,
+      };
+      try {
+        msg.textContent = 'Saving…';
+        const res = await fetch(API_BASE + '/api/enquiry', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) throw new Error(data.error || 'Failed');
+        DATA.enquiry = data.enquiry;
+        DATA.notes = data.notes || [];
+        document.getElementById('dp-enq-note').value = '';
+        const escHtml = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+        const listEl = document.getElementById('dp-notes-list');
+        listEl.innerHTML = DATA.notes.map(n => `<div class="p-2 rounded bg-[var(--background)] border border-[var(--border)]"><div class="flex justify-between text-[10px] font-mono text-[var(--muted-foreground)]"><span>${escHtml(n.note_kind)}</span><span>${String(n.created_at || '').replace('T',' ').slice(0,16)}</span></div><div class="mt-0.5">${escHtml(n.note_body)}</div></div>`).join('');
+        msg.textContent = 'Saved ✓';
+      } catch (err) {
+        msg.textContent = 'Error: ' + err.message;
+      }
+    }
+
+    async function uploadViewingPhotosInput(inputEl) {
+      const files = Array.from(inputEl.files || []);
+      if (!files.length || !(window.PFCloud && window.PFCloud.uploadViewingPhoto)) return;
+      const msg = document.getElementById('dp-vp-msg');
+      const cap = (document.getElementById('dp-vp-caption')?.value || '').trim();
+      try {
+        for (let i = 0; i < files.length; i++) {
+          if (msg) msg.textContent = `Uploading ${i + 1} / ${files.length}…`;
+          const uploaded = await window.PFCloud.uploadViewingPhoto(PID, files[i], cap);
+          DATA.viewing_photos = [uploaded, ...(DATA.viewing_photos || [])];
+          DATA.media = DATA.media || { photos: [], floorplans: [] };
+          DATA.media.photos = [{ url: uploaded.url, caption: uploaded.caption }, ...(DATA.media.photos || [])];
+        }
+        if (document.getElementById('dp-vp-caption')) document.getElementById('dp-vp-caption').value = '';
+        inputEl.value = '';
+        renderPage();
+        const msgAfter = document.getElementById('dp-vp-msg');
+        if (msgAfter) msgAfter.textContent = `✓ Uploaded ${files.length} photo${files.length > 1 ? 's' : ''}`;
+      } catch (err) {
+        if (msg) msg.textContent = 'Upload failed: ' + err.message;
+      }
+    }
+
+    document.addEventListener('keydown', (ev) => {
+      if (!DATA) return;
+      if (ev.key === 'ArrowLeft') stepGal(-1);
+      if (ev.key === 'ArrowRight') stepGal(1);
+    });
+
+    loadDetail();
+  </script>
+</body>
+</html>
