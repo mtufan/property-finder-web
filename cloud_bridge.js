@@ -456,10 +456,10 @@
       if (d) {
         if (d.decision_status === 'FAVOURITE') {
           copy.status_kind = 'FAVOURITE';
-          copy.status_label = 'Favourite';
+          copy.status_label = '★ Favourite';
         } else if (d.decision_status === 'REJECTED') {
-          copy.status_kind = 'REJECTED';
-          copy.status_label = 'Disapproved';
+          copy.status_kind = 'MANUALLY_REMOVED';
+          copy.status_label = '✕ Manually Removed';
         } else {
           copy.status_kind = 'ACTIVE';
           copy.status_label = 'Active';
@@ -469,7 +469,9 @@
       const eq = enqByPid.get(pid);
       if (eq) {
         copy.enquiry = eq;
-        copy.status_label = eq.stage_short;
+        if (copy.status_kind !== 'MANUALLY_REMOVED') {
+          copy.status_label = eq.stage_short;
+        }
       }
       const nlist = notesByPid.get(pid);
       if (nlist && nlist.length) {

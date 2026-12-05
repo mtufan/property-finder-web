@@ -1399,7 +1399,7 @@
       const isRem = (it) => {
         const loc = localDecisions[it.pid];
         if (loc) return loc.action === 'REJECTED';
-        return it.status_kind === 'MANUALLY_REMOVED';
+        return it.status_kind === 'MANUALLY_REMOVED' || it.status_kind === 'REJECTED';
       };
 
       // Compute true London-wide Global Rank (#1 .. #N) for the active rating profile
@@ -1589,7 +1589,7 @@
       const bInfo = buildingGroupInfo(it);
       const siblings = ITEMS.filter(x => {
         const locX = localDecisions[x.pid];
-        const isRejX = locX ? locX.action === 'REJECTED' : x.status_kind === 'MANUALLY_REMOVED';
+        const isRejX = locX ? locX.action === 'REJECTED' : (x.status_kind === 'MANUALLY_REMOVED' || x.status_kind === 'REJECTED');
         return !isRejX && buildingGroupInfo(x).key === bInfo.key;
       });
       pendingAction = { pid, action, bInfo, siblingPids: siblings.map(x => x.pid) };
