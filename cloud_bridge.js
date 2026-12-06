@@ -61,6 +61,7 @@
   const origFetch = window.fetch.bind(window);
   let sbClient = null;
   let currentUser = null;
+  let currentUserRole = 'guest';
   let manifestPromise = null;
   const memJsonCache = new Map();
 
@@ -197,6 +198,25 @@
     }, 4500);
   }
 
+  async function loadUserRole(user) {
+    if (!user || !user.id) {
+      currentUserRole = 'unauthorized';
+      return currentUserRole;
+    }
+    const sb = getClient();
+    const { data, error } = await sb
+      .from('pf_web_allowed_owners')
+      .select('*')
+      .eq('user_id', user.id)
+      .maybeSingle();
+    if (error || !data) {
+      currentUserRole = 'unauthorized';
+      return currentUserRole;
+    }
+    currentUserRole = data.role === 'admin' || data.role === undefined ? 'admin' : 'guest';
+    return currentUserRole;
+  }
+
   function renderLoginModal(errMsg = '') {
     let modal = document.getElementById('pf-cloud-auth-modal');
     if (!modal) {
@@ -210,7 +230,7 @@
         <div class="space-y-1">
           <div class="inline-flex items-center gap-2 px-2.5 py-0.5 rounded-full bg-sky-500/20 text-sky-300 text-[11px] font-mono font-bold">☁ PROPERTY_FINDER Cloud</div>
           <h2 class="text-lg font-bold">Sign in to Your Private Vault</h2>
-          <p class="text-xs text-slate-400">Protected by Supabase Auth &amp; single-owner Row-Level Security.</p>
+          <p class="text-xs text-slate-400">Protected by Supabase Auth &amp; role-based Row-Level Security.</p>
         </div>
         <form id="pf-cloud-login-form" class="space-y-3 text-xs">
           <label class="block space-y-1">
@@ -239,6 +259,13 @@
         const { data, error } = await getClient().auth.signInWithPassword({ email, password });
         if (error || !data.session) throw new Error(error?.message || 'Sign in failed');
         currentUser = data.session.user;
+        const role = await loadUserRole(currentUser);
+        if (role === 'unauthorized') {
+          await getClient().auth.signOut();
+          currentUser = null;
+          renderLoginModal('Your account is not whitelisted for this vault. Ask the admin to add your email.');
+          return;
+        }
         modal.remove();
         injectCloudControls();
         if (authReadyResolve) {
@@ -253,16 +280,21 @@
 
   function injectCloudControls() {
     if (document.getElementById('pf-cloud-controls')) return;
+    const isAdmin = currentUserRole === 'admin';
+    const roleBadge = isAdmin
+      ? '<span class="px-2 py-0.5 rounded-full bg-indigo-500/20 text-indigo-300 font-mono font-bold text-[10px] uppercase">Admin</span>'
+      : '<span class="px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 font-mono font-bold text-[10px] uppercase">Guest</span>';
     const bar = document.createElement('div');
     bar.id = 'pf-cloud-controls';
     bar.className = 'w-full max-w-[1920px] mx-auto mb-2 px-3 py-2 rounded-xl bg-sky-950/50 border border-sky-500/40 flex flex-wrap items-center justify-between gap-2 text-xs';
     bar.innerHTML = `
       <div class="flex flex-wrap items-center gap-2">
         <span class="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 font-mono font-bold text-[11px]">☁ Cloud Live</span>
+        ${roleBadge}
         <span class="text-slate-300 font-mono text-[11px] truncate max-w-[200px]">${escHtml(currentUser?.email || '')}</span>
       </div>
       <div class="flex flex-wrap items-center gap-1.5 text-[11px]">
-        <button id="pf-btn-agent-cmd" class="px-2.5 py-1 rounded-lg bg-indigo-500/25 hover:bg-indigo-500/40 border border-indigo-400/50 text-indigo-200 font-semibold">🤖 Ask Mac Agent</button>
+        ${isAdmin ? '<button id="pf-btn-agent-cmd" class="px-2.5 py-1 rounded-lg bg-indigo-500/25 hover:bg-indigo-500/40 border border-indigo-400/50 text-indigo-200 font-semibold">🤖 Ask Mac Agent</button>' : ''}
         <button id="pf-btn-change-pw" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-200 font-semibold">🔑 Password</button>
         <button id="pf-btn-refresh-cloud" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-200 font-semibold">↻ Refresh Cloud</button>
         <button id="pf-btn-signout" class="px-2.5 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/35 border border-rose-500/40 text-rose-200 font-semibold">Sign Out</button>
@@ -270,7 +302,9 @@
     `;
     document.body.insertBefore(bar, document.body.firstChild);
 
-    document.getElementById('pf-btn-agent-cmd').onclick = openAgentCommandModal;
+    if (isAdmin) {
+      document.getElementById('pf-btn-agent-cmd').onclick = openAgentCommandModal;
+    }
     document.getElementById('pf-btn-change-pw').onclick = async () => {
       const np = window.prompt('Enter your new password (min 8 characters):');
       if (!np || np.trim().length < 8) {
@@ -354,6 +388,18 @@
     const { data } = await sb.auth.getSession();
     if (data && data.session && data.session.user) {
       currentUser = data.session.user;
+      const role = await loadUserRole(currentUser);
+      if (role === 'unauthorized') {
+        await sb.auth.signOut();
+        currentUser = null;
+        const showErr = () => renderLoginModal('Your account is not whitelisted for this vault. Ask the admin to add your email.');
+        if (document.readyState === 'loading') {
+          document.addEventListener('DOMContentLoaded', showErr);
+        } else {
+          showErr();
+        }
+        return authReadyPromise;
+      }
       if (document.readyState === 'loading') {
         document.addEventListener('DOMContentLoaded', injectCloudControls);
       } else {
@@ -452,6 +498,13 @@
     const mergedItems = (base.items || []).map((it) => {
       const pid = String(it.pid);
       const copy = { ...it };
+      if (currentUserRole !== 'admin') {
+        copy.status_kind = 'ACTIVE';
+        copy.status_label = 'Active';
+        copy.status_note = '';
+        copy.enquiry = null;
+        copy.notes = [];
+      }
       const d = decByPid.get(pid);
       if (d) {
         if (d.decision_status === 'FAVOURITE') {
@@ -501,6 +554,11 @@
     const prop = shardObj[cleanPid];
     if (!prop) return jsonResponse({ ok: false, error: `Property ${cleanPid} not found in cloud bundle.` }, 404);
     const out = JSON.parse(JSON.stringify(prop));
+    if (currentUserRole !== 'admin') {
+      out.decision = { status: 'UNREVIEWED', reason: '' };
+      out.enquiry = null;
+      out.notes = [];
+    }
 
     if (decRes.data) {
       out.decision = {
@@ -663,6 +721,11 @@
 
   async function submitAgentCommand(commandText, commandKind = 'GENERAL', payload = {}) {
     const user = await ensureUser();
+    if (currentUserRole !== 'admin') {
+      const msg = 'Admin role required to modify global rules or queue Mac commands.';
+      showToast(msg, 'error');
+      throw new Error(msg);
+    }
     const sb = getClient();
     const { error } = await sb.from('pf_web_agent_commands').insert({
       owner_user_id: user.id,
@@ -827,6 +890,10 @@
         return await handlePostNote(body);
       }
       if (path.startsWith('/api/owner-rules') && method === 'POST') {
+        if (currentUserRole !== 'admin') {
+          showToast('Admin role required to modify global rules or queue Mac commands.', 'error');
+          return jsonResponse({ ok: false, error: 'Admin role required' }, 403);
+        }
         const label = body.outcode
           ? `Area rule: ${body.action} ${body.outcode}`
           : 'Update owner_rules configuration';
@@ -834,6 +901,10 @@
         return jsonResponse({ ok: true, queued_for_mac: true, result: { active_shortlist: 'queued' } });
       }
       if (path.startsWith('/api/config') && method === 'POST') {
+        if (currentUserRole !== 'admin') {
+          showToast('Admin role required to modify global rules or queue Mac commands.', 'error');
+          return jsonResponse({ ok: false, error: 'Admin role required' }, 403);
+        }
         await submitAgentCommand('Update engine_config.json & recompute vault', 'CONFIG_CHANGE', body);
         return jsonResponse({ ok: true, queued_for_mac: true });
       }
@@ -846,6 +917,8 @@
 
   window.PFCloud = {
     isCloudMode: true,
+    role: () => currentUserRole,
+    isAdmin: () => currentUserRole === 'admin',
     uploadViewingPhoto,
     submitAgentCommand,
     saveUserPrefs,
