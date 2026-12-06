@@ -5,8 +5,10 @@
   const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_yLoD7euTl1Gowq-CXPNIFw_hYNFr8xG';
   const BUNDLES_BUCKET = 'pf-web-bundles';
   const PHOTOS_BUCKET = 'pf-viewing-photos';
-  const IDB_NAME = 'pf_cloud_cache_v1';
+  const IDB_NAME = 'pf_cloud_cache_v2';
   const IDB_STORE = 'bundles';
+  const SAVED_SEARCHES_KEY = 'pf_v212_saved_searches';
+  const DEFAULT_SOFT_KEY = 'pf_v25_default_soft_filters';
   const DEFAULT_EMAIL = '';
 
   const params = new URLSearchParams(window.location.search);
@@ -62,7 +64,8 @@
   let sbClient = null;
   let currentUser = null;
   let currentUserRole = 'guest';
-  let manifestPromise = null;
+  let catalogManifestPromise = null;
+  let adminManifestPromise = null;
   const memJsonCache = new Map();
 
   function getClient() {
@@ -77,9 +80,9 @@
     return sbClient;
   }
 
-  // --- IndexedDB Bundle Cache ---
+  // --- IndexedDB Bundle Cache (`v2` — guests only cache `catalog/*`) ---
   function openIdb() {
-    return new Promise((resolve, reject) => {
+    return new Promise((resolve) => {
       if (!window.indexedDB) return resolve(null);
       const req = indexedDB.open(IDB_NAME, 1);
       req.onupgradeneeded = () => {
@@ -117,13 +120,24 @@
 
   async function idbClear() {
     const db = await openIdb();
-    if (!db) return;
-    return new Promise((resolve) => {
-      const tx = db.transaction(IDB_STORE, 'readwrite');
-      tx.objectStore(IDB_STORE).clear();
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => resolve();
-    });
+    if (db) {
+      await new Promise((resolve) => {
+        const tx = db.transaction(IDB_STORE, 'readwrite');
+        tx.objectStore(IDB_STORE).clear();
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => resolve();
+      });
+    }
+    try {
+      if (window.indexedDB) indexedDB.deleteDatabase('pf_cloud_cache_v1');
+    } catch (_) {}
+  }
+
+  async function clearAllCaches() {
+    catalogManifestPromise = null;
+    adminManifestPromise = null;
+    memJsonCache.clear();
+    await idbClear();
   }
 
   async function gunzipBlobToJson(blob) {
@@ -137,37 +151,53 @@
     return JSON.parse(text);
   }
 
-  async function getManifest() {
-    if (!manifestPromise) {
-      manifestPromise = (async () => {
+  async function getScopedManifest(scope) {
+    const isAdm = scope === 'admin';
+    if (isAdm && currentUserRole !== 'admin') {
+      throw new Error('Admin role required for admin manifest.');
+    }
+    if (isAdm) {
+      if (!adminManifestPromise) {
+        adminManifestPromise = (async () => {
+          const sb = getClient();
+          const { data, error } = await sb.storage.from(BUNDLES_BUCKET).download('admin/manifest.json');
+          if (error || !data) throw new Error(error?.message || 'Could not download admin/manifest.json');
+          return JSON.parse(await data.text());
+        })();
+      }
+      return adminManifestPromise;
+    }
+    if (!catalogManifestPromise) {
+      catalogManifestPromise = (async () => {
         const sb = getClient();
-        const { data, error } = await sb.storage.from(BUNDLES_BUCKET).download('manifest.json');
-        if (error || !data) throw new Error(error?.message || 'Could not download manifest.json');
+        const { data, error } = await sb.storage.from(BUNDLES_BUCKET).download('catalog/manifest.json');
+        if (error || !data) throw new Error(error?.message || 'Could not download catalog/manifest.json');
         return JSON.parse(await data.text());
       })();
     }
-    return manifestPromise;
+    return catalogManifestPromise;
   }
 
-  async function fetchBundleJson(path) {
-    if (memJsonCache.has(path)) return memJsonCache.get(path);
-    const manifest = await getManifest();
-    const meta = (manifest.objects || {})[path];
-    if (!meta) throw new Error(`Bundle object missing in manifest: ${path}`);
+  async function fetchScopedBundleJson(scope, relPath) {
+    const fullPath = `${scope}/${relPath.replace(/^\/+/, '')}`;
+    if (memJsonCache.has(fullPath)) return memJsonCache.get(fullPath);
+    const manifest = await getScopedManifest(scope);
+    const meta = (manifest.objects || {})[fullPath];
+    if (!meta) throw new Error(`Bundle object missing in ${scope}/manifest.json: ${fullPath}`);
     const expectedSha = meta.sha256;
 
-    const cached = await idbGet(path);
+    const cached = await idbGet(fullPath);
     if (cached && cached.sha256 === expectedSha && cached.data) {
-      memJsonCache.set(path, cached.data);
+      memJsonCache.set(fullPath, cached.data);
       return cached.data;
     }
 
     const sb = getClient();
-    const { data, error } = await sb.storage.from(BUNDLES_BUCKET).download(path);
-    if (error || !data) throw new Error(error?.message || `Failed to download ${path}`);
-    const parsed = path.endsWith('.gz') ? await gunzipBlobToJson(data) : JSON.parse(await data.text());
-    await idbPut({ path, sha256: expectedSha, data: parsed, cached_at: Date.now() });
-    memJsonCache.set(path, parsed);
+    const { data, error } = await sb.storage.from(BUNDLES_BUCKET).download(fullPath);
+    if (error || !data) throw new Error(error?.message || `Failed to download ${fullPath}`);
+    const parsed = fullPath.endsWith('.gz') ? await gunzipBlobToJson(data) : JSON.parse(await data.text());
+    await idbPut({ path: fullPath, sha256: expectedSha, data: parsed, cached_at: Date.now() });
+    memJsonCache.set(fullPath, parsed);
     return parsed;
   }
 
@@ -198,6 +228,7 @@
     }, 4500);
   }
 
+  // Strict fail-closed role resolution (`P1-5`): missing/null role -> `'guest'`, never `'admin'`
   async function loadUserRole(user) {
     if (!user || !user.id) {
       currentUserRole = 'unauthorized';
@@ -206,15 +237,26 @@
     const sb = getClient();
     const { data, error } = await sb
       .from('pf_web_allowed_owners')
-      .select('*')
+      .select('user_id, role')
       .eq('user_id', user.id)
       .maybeSingle();
     if (error || !data) {
       currentUserRole = 'unauthorized';
       return currentUserRole;
     }
-    currentUserRole = data.role === 'admin' || data.role === undefined ? 'admin' : 'guest';
+    currentUserRole = data && data.role === 'admin' ? 'admin' : 'guest';
     return currentUserRole;
+  }
+
+  function applyGuestDomRestrictions() {
+    if (currentUserRole === 'admin') return;
+    const hideIds = ['panel-hard-financial', 'map-rules-editor', 'tab-btn-vision'];
+    hideIds.forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) el.classList.add('hidden');
+    });
+    const hfBtn = document.getElementById('btn-save-hard-filters');
+    if (hfBtn) hfBtn.classList.add('hidden');
   }
 
   function renderLoginModal(errMsg = '') {
@@ -261,6 +303,7 @@
         currentUser = data.session.user;
         const role = await loadUserRole(currentUser);
         if (role === 'unauthorized') {
+          await clearAllCaches();
           await getClient().auth.signOut();
           currentUser = null;
           renderLoginModal('Your account is not whitelisted for this vault. Ask the admin to add your email.');
@@ -268,6 +311,7 @@
         }
         modal.remove();
         injectCloudControls();
+        applyGuestDomRestrictions();
         if (authReadyResolve) {
           authReadyResolve(currentUser);
           authReadyResolve = null;
@@ -301,6 +345,7 @@
       </div>
     `;
     document.body.insertBefore(bar, document.body.firstChild);
+    applyGuestDomRestrictions();
 
     if (isAdmin) {
       document.getElementById('pf-btn-agent-cmd').onclick = openAgentCommandModal;
@@ -316,12 +361,11 @@
       else showToast('✓ Password updated successfully.');
     };
     document.getElementById('pf-btn-refresh-cloud').onclick = async () => {
-      manifestPromise = null;
-      memJsonCache.clear();
-      await idbClear();
+      await clearAllCaches();
       window.location.reload();
     };
     document.getElementById('pf-btn-signout').onclick = async () => {
+      await clearAllCaches();
       await getClient().auth.signOut();
       window.location.reload();
     };
@@ -364,17 +408,36 @@
       <div class="w-full max-w-lg bg-slate-900 border border-slate-700 rounded-2xl p-5 space-y-3 text-slate-100 shadow-2xl">
         <div class="flex items-center justify-between">
           <h3 class="text-sm font-bold">🤖 Ask Mac Agent / Queue Command</h3>
-          <button onclick="document.getElementById('pf-agent-cmd-modal').remove()" class="px-2 py-0.5 rounded bg-slate-800 text-slate-300 text-xs">✕</button>
+          <button id="pf-agent-cmd-x" class="px-2 py-0.5 rounded bg-slate-800 text-slate-300 text-xs">✕</button>
         </div>
-        <p class="text-[11px] text-slate-400">Queue requests for your Mac (e.g. <code>Run 3-day Rightmove scan</code>, <code>Raise 1-bed budget to £2,050</code>). Area Exclude/Flex rules run automatically on next <code>sync-cloud</code>.</p>
-        <textarea id="pf-agent-cmd-input" rows="2" placeholder="Describe what you want your Mac agent to run…" class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs text-slate-100"></textarea>
+        <div class="flex flex-wrap gap-1.5 text-[11px]">
+          <button id="pf-qscan-rm-so" class="px-2.5 py-1 rounded bg-sky-500/20 border border-sky-500/40 text-sky-200 font-semibold">⚡ Queue RM SO 3d Scan</button>
+          <button id="pf-qscan-rm-std" class="px-2.5 py-1 rounded bg-sky-500/20 border border-sky-500/40 text-sky-200 font-semibold">⚡ Queue RM 100% 3d Scan</button>
+          <button id="pf-qscan-stb" class="px-2.5 py-1 rounded bg-emerald-500/20 border border-emerald-500/40 text-emerald-200 font-semibold">⚡ Queue Share to Buy Scan</button>
+        </div>
+        <p class="text-[11px] text-slate-400">Structured scans &amp; Area/Owner rule edits run automatically on next <code>CLOUD_QUEUE_SYNC</code> / <code>sync-cloud</code>.</p>
+        <textarea id="pf-agent-cmd-input" rows="2" placeholder="Optional manual note/request for your Mac CLI (`agent-commands list`)…" class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs text-slate-100"></textarea>
         <div class="flex justify-end gap-2">
-          <button onclick="document.getElementById('pf-agent-cmd-modal').remove()" class="px-3 py-1.5 rounded-lg bg-slate-800 text-xs">Close</button>
-          <button id="pf-agent-cmd-send" class="px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold">Queue Request</button>
+          <button id="pf-agent-cmd-close" class="px-3 py-1.5 rounded-lg bg-slate-800 text-xs">Close</button>
+          <button id="pf-agent-cmd-send" class="px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold">Queue Note</button>
         </div>
         <div class="space-y-1.5 max-h-56 overflow-y-auto pt-2 border-t border-slate-800">${listHtml}</div>
       </div>
     `;
+    document.getElementById('pf-agent-cmd-x').onclick = () => modal.remove();
+    document.getElementById('pf-agent-cmd-close').onclick = () => modal.remove();
+    document.getElementById('pf-qscan-rm-so').onclick = async () => {
+      await submitAgentCommand('Run 3-day Rightmove Shared Ownership delta scan', 'RUN_SCAN', { target: 'RIGHTMOVE_DELTA', channel: 'SHARED_OWNERSHIP', last_days: 3, max_cards: 150 });
+      openAgentCommandModal();
+    };
+    document.getElementById('pf-qscan-rm-std').onclick = async () => {
+      await submitAgentCommand('Run 3-day Rightmove Standard Flats delta scan', 'RUN_SCAN', { target: 'RIGHTMOVE_DELTA', channel: 'STANDARD_FLATS', last_days: 3, max_cards: 150 });
+      openAgentCommandModal();
+    };
+    document.getElementById('pf-qscan-stb').onclick = async () => {
+      await submitAgentCommand('Run Share to Buy London delta scan', 'RUN_SCAN', { target: 'SHARE_TO_BUY', max_cards: 150 });
+      openAgentCommandModal();
+    };
     document.getElementById('pf-agent-cmd-send').onclick = async () => {
       const txt = document.getElementById('pf-agent-cmd-input').value.trim();
       if (!txt) return;
@@ -390,6 +453,7 @@
       currentUser = data.session.user;
       const role = await loadUserRole(currentUser);
       if (role === 'unauthorized') {
+        await clearAllCaches();
         await sb.auth.signOut();
         currentUser = null;
         const showErr = () => renderLoginModal('Your account is not whitelisted for this vault. Ask the admin to add your email.');
@@ -401,9 +465,13 @@
         return authReadyPromise;
       }
       if (document.readyState === 'loading') {
-        document.addEventListener('DOMContentLoaded', injectCloudControls);
+        document.addEventListener('DOMContentLoaded', () => {
+          injectCloudControls();
+          applyGuestDomRestrictions();
+        });
       } else {
         injectCloudControls();
+        applyGuestDomRestrictions();
       }
       if (authReadyResolve) {
         authReadyResolve(currentUser);
@@ -449,6 +517,7 @@
     const st = String(e.enquiry_stage || 'SHORTLISTED').toUpperCase();
     const meta = ENQUIRY_STAGE_META[st] || { num: '', label: st, short: st };
     return {
+      canonical_unit_id: e.canonical_unit_id || null,
       enquiry_stage: st,
       stage_label: meta.label,
       stage_short: meta.short,
@@ -466,6 +535,7 @@
   function formatNoteRow(n) {
     return {
       id: n.id,
+      canonical_unit_id: n.canonical_unit_id || null,
       note_kind: n.note_kind || 'MANUAL_NOTE',
       stage_at_note: n.stage_at_note || '',
       note_body: n.note_body || '',
@@ -473,8 +543,33 @@
     };
   }
 
+  async function loadAdminOverlaysIfAdmin() {
+    if (currentUserRole !== 'admin') return { overlay: null, configFull: null };
+    const [overlay, configFull] = await Promise.all([
+      fetchScopedBundleJson('admin', 'owner_overlay.json.gz'),
+      fetchScopedBundleJson('admin', 'config_full.json.gz'),
+    ]);
+    return { overlay, configFull };
+  }
+
   async function handleGetItems() {
-    const [base, live] = await Promise.all([fetchBundleJson('items.json.gz'), loadLiveMaps()]);
+    await ensureUser();
+    const [catItems, live, adm] = await Promise.all([
+      fetchScopedBundleJson('catalog', 'items.json.gz'),
+      loadLiveMaps(),
+      loadAdminOverlaysIfAdmin(),
+    ]);
+
+    const base = JSON.parse(JSON.stringify(catItems));
+    const byPidOverlay = (adm.overlay && adm.overlay.by_pid) || {};
+    if (currentUserRole === 'admin' && adm.overlay) {
+      if (adm.configFull && adm.configFull.config) base.config = adm.configFull.config;
+      base.enquired_count = adm.overlay.enquired_count ?? 0;
+      base.vault_breakdown = adm.overlay.vault_breakdown || [];
+      base.hidden_by_walk_limit = adm.overlay.hidden_by_walk_limit ?? 0;
+      base.hidden_by_owner_rules = adm.overlay.hidden_by_owner_rules ?? 0;
+    }
+
     const decByPid = new Map(live.decisions.map((d) => [String(d.pid), d]));
     const enqByPid = new Map(live.enquiries.map((e) => [String(e.pid), formatEnquiryRow(e)]));
     const notesByPid = new Map();
@@ -484,13 +579,14 @@
       notesByPid.get(pid).push(formatNoteRow(n));
     }
 
+    // Align `localStorage` keys with `index.html` (`P1-5`), supporting empty saved_searches arrays!
     if (live.prefs) {
       try {
-        if (Array.isArray(live.prefs.saved_searches) && live.prefs.saved_searches.length) {
-          localStorage.setItem('pf_v2_saved_searches_v1', JSON.stringify(live.prefs.saved_searches));
+        if (Array.isArray(live.prefs.saved_searches)) {
+          localStorage.setItem(SAVED_SEARCHES_KEY, JSON.stringify(live.prefs.saved_searches));
         }
-        if (live.prefs.default_soft_filters && Object.keys(live.prefs.default_soft_filters).length) {
-          localStorage.setItem('pf_v2_default_soft_filters_v1', JSON.stringify(live.prefs.default_soft_filters));
+        if (live.prefs.default_soft_filters && typeof live.prefs.default_soft_filters === 'object' && Object.keys(live.prefs.default_soft_filters).length) {
+          localStorage.setItem(DEFAULT_SOFT_KEY, JSON.stringify(live.prefs.default_soft_filters));
         }
       } catch (_) {}
     }
@@ -498,18 +594,42 @@
     const mergedItems = (base.items || []).map((it) => {
       const pid = String(it.pid);
       const copy = { ...it };
-      if (currentUserRole !== 'admin') {
-        copy.status_kind = 'ACTIVE';
-        copy.status_label = 'Active';
-        copy.status_note = '';
-        copy.enquiry = null;
-        copy.notes = [];
+      if (currentUserRole === 'admin' && byPidOverlay[pid]) {
+        const ov = byPidOverlay[pid];
+        [
+          'status_kind',
+          'status_label',
+          'status_note',
+          'enquiry',
+          'notes',
+          'rule_notes',
+          'rule_score_delta',
+          'bypassed_filter',
+          'bypassed_filter_label',
+          'is_low_rent_bypass',
+          'max_cap_tier',
+          'max_income_adj_pts',
+          'min_income_adj_pts',
+          'income_adj_pts',
+          'delta_work_vs_now',
+          'delta_centre_vs_now',
+          'imputed_refurb_gbp',
+        ].forEach((k) => {
+          if (ov[k] !== undefined) copy[k] = ov[k];
+        });
       }
+
       const d = decByPid.get(pid);
       if (d) {
         if (d.decision_status === 'FAVOURITE') {
           copy.status_kind = 'FAVOURITE';
           copy.status_label = '★ Favourite';
+        } else if (d.decision_status === 'INTERESTED') {
+          copy.status_kind = 'INTERESTED';
+          copy.status_label = '✓ Interested';
+        } else if (d.decision_status === 'KEEP_FOR_RESEARCH') {
+          copy.status_kind = 'RESEARCH';
+          copy.status_label = '? Research';
         } else if (d.decision_status === 'REJECTED') {
           copy.status_kind = 'MANUALLY_REMOVED';
           copy.status_label = '✕ Manually Removed';
@@ -517,7 +637,7 @@
           copy.status_kind = 'ACTIVE';
           copy.status_label = 'Active';
         }
-        if (d.reason) copy.status_note = String(d.reason).slice(0, 90);
+        copy.status_note = d.reason ? String(d.reason).slice(0, 90) : '';
       }
       const eq = enqByPid.get(pid);
       if (eq) {
@@ -534,7 +654,60 @@
       return copy;
     });
 
+    applyGuestDomRestrictions();
     return jsonResponse({ ...base, items: mergedItems });
+  }
+
+  async function handleGetMap() {
+    await ensureUser();
+    const [catMap, admOverlay] = await Promise.all([
+      fetchScopedBundleJson('catalog', 'map.json.gz'),
+      currentUserRole === 'admin' ? fetchScopedBundleJson('admin', 'owner_overlay.json.gz') : Promise.resolve(null),
+    ]);
+    const out = JSON.parse(JSON.stringify(catMap));
+    if (currentUserRole === 'admin' && admOverlay) {
+      if (admOverlay.baseline_anchor && out.anchors) {
+        out.anchors.baseline = admOverlay.baseline_anchor;
+      }
+      out.lifestyle_overrides = admOverlay.lifestyle_overrides || [];
+      const pad = admOverlay.preferred_area_deltas || {};
+      (out.preferred_areas || []).forEach((pa) => {
+        const d = pad[pa.id];
+        if (d) {
+          pa.delta_work_vs_now = d.delta_work_vs_now;
+          pa.delta_centre_vs_now = d.delta_centre_vs_now;
+          pa.lifestyle_override = Boolean(d.lifestyle_override);
+        }
+      });
+    }
+    return jsonResponse(out);
+  }
+
+  async function handleGetAreas() {
+    await ensureUser();
+    const [catAreas, admOverlay] = await Promise.all([
+      fetchScopedBundleJson('catalog', 'areas.json.gz'),
+      currentUserRole === 'admin' ? fetchScopedBundleJson('admin', 'owner_overlay.json.gz') : Promise.resolve(null),
+    ]);
+    const out = JSON.parse(JSON.stringify(catAreas));
+    if (currentUserRole === 'admin' && admOverlay) {
+      out.rules = admOverlay.areas_rules || [];
+      const dOv = admOverlay.areas_districts || {};
+      Object.keys(dOv).forEach((oc) => {
+        if (out.districts && out.districts[oc]) {
+          Object.assign(out.districts[oc], dOv[oc]);
+        }
+      });
+    }
+    return jsonResponse(out);
+  }
+
+  async function handleGetConfig() {
+    await ensureUser();
+    if (currentUserRole === 'admin') {
+      return jsonResponse(await fetchScopedBundleJson('admin', 'config_full.json.gz'));
+    }
+    return jsonResponse(await fetchScopedBundleJson('catalog', 'config.json.gz'));
   }
 
   async function handleGetProperty(pid) {
@@ -543,8 +716,9 @@
     const sid = computeDetailShardId(cleanPid, 64);
     const sb = getClient();
 
-    const [shardObj, decRes, enqRes, notesRes, photosRes] = await Promise.all([
-      fetchBundleJson(`details/shard_${sid}.json.gz`),
+    const [shardObj, admOverlay, decRes, enqRes, notesRes, photosRes] = await Promise.all([
+      fetchScopedBundleJson('catalog', `details/shard_${sid}.json.gz`),
+      currentUserRole === 'admin' ? fetchScopedBundleJson('admin', 'owner_overlay.json.gz') : Promise.resolve(null),
       sb.from('pf_web_decisions').select('*').eq('owner_user_id', user.id).eq('pid', cleanPid).maybeSingle(),
       sb.from('pf_web_enquiries').select('*').eq('owner_user_id', user.id).eq('pid', cleanPid).maybeSingle(),
       sb.from('pf_web_notes').select('*').eq('owner_user_id', user.id).eq('pid', cleanPid).order('created_at', { ascending: false }),
@@ -554,10 +728,24 @@
     const prop = shardObj[cleanPid];
     if (!prop) return jsonResponse({ ok: false, error: `Property ${cleanPid} not found in cloud bundle.` }, 404);
     const out = JSON.parse(JSON.stringify(prop));
-    if (currentUserRole !== 'admin') {
-      out.decision = { status: 'UNREVIEWED', reason: '' };
-      out.enquiry = null;
-      out.notes = [];
+
+    if (currentUserRole === 'admin' && admOverlay && admOverlay.by_pid && admOverlay.by_pid[cleanPid]?.detail) {
+      const dOv = admOverlay.by_pid[cleanPid].detail;
+      out.decision = dOv.decision || out.decision;
+      out.enquiry = dOv.enquiry || null;
+      out.notes = dOv.notes || [];
+      if (out.mobility) {
+        out.mobility.baseline_label = dOv.baseline_label;
+        out.mobility.delta_work_vs_now = dOv.delta_work_vs_now;
+        out.mobility.delta_centre_vs_now = dOv.delta_centre_vs_now;
+      }
+      if (out.critical_terms) {
+        out.critical_terms.critical_clauses = dOv.critical_clauses || out.critical_terms.critical_clauses;
+        out.critical_terms.risk_flags = dOv.risk_flags || out.critical_terms.risk_flags;
+      }
+      if (dOv.mortgage_and_cashflow) {
+        out.mortgage_and_cashflow = dOv.mortgage_and_cashflow;
+      }
     }
 
     if (decRes.data) {
@@ -602,7 +790,7 @@
     const pid = String(body.pid || '').trim();
     const action = String(body.action || body.decision_status || '').toUpperCase();
     const reason = String(body.reason || '').trim();
-    if (!pid || !['FAVOURITE', 'REJECTED', 'UNREVIEWED'].includes(action)) {
+    if (!pid || !['FAVOURITE', 'INTERESTED', 'KEEP_FOR_RESEARCH', 'REJECTED', 'UNREVIEWED'].includes(action)) {
       return jsonResponse({ ok: false, error: 'Invalid pid or action' }, 400);
     }
     const nowIso = new Date().toISOString();
@@ -729,7 +917,7 @@
     const sb = getClient();
     const { error } = await sb.from('pf_web_agent_commands').insert({
       owner_user_id: user.id,
-      command_text: commandText,
+      command_text: String(commandText || '').slice(0, 3900),
       command_kind: commandKind,
       payload: payload || {},
       status: 'PENDING',
@@ -790,9 +978,13 @@
     const user = await ensureUser();
     const sb = getClient();
     const cleanPid = String(pid || '').trim();
+    const safePidSeg = cleanPid.replace(/[^A-Za-z0-9_-]/g, '_') || 'unknown';
     const jpegBlob = await resizeImageToJpegBlob(file, 1600, 0.82);
+    if (jpegBlob.size > 5 * 1024 * 1024) {
+      throw new Error('Compressed photo exceeds 5 MB limit.');
+    }
     const rand = Math.random().toString(36).slice(2, 8);
-    const storagePath = `${user.id}/${cleanPid}/${Date.now()}_${rand}.jpg`;
+    const storagePath = `${user.id}/${safePidSeg}/${Date.now()}_${rand}.jpg`;
 
     const { error: upErr } = await sb.storage
       .from(PHOTOS_BUCKET)
@@ -803,9 +995,9 @@
       .from('pf_web_viewing_photos')
       .insert({
         owner_user_id: user.id,
-        pid: cleanPid,
+        pid: cleanPid.slice(0, 128),
         storage_path: storagePath,
-        caption: String(caption || '').trim(),
+        caption: String(caption || '').trim().slice(0, 1000),
       })
       .select()
       .single();
@@ -851,20 +1043,17 @@
         return await handleGetProperty(pid);
       }
       if (path.startsWith('/api/map') && method === 'GET') {
-        await ensureUser();
-        return jsonResponse(await fetchBundleJson('map.json.gz'));
+        return await handleGetMap();
       }
       if (path.startsWith('/api/areas')) {
-        await ensureUser();
-        return jsonResponse(await fetchBundleJson('areas.json.gz'));
+        return await handleGetAreas();
       }
       if (path.startsWith('/api/geo/districts')) {
         await ensureUser();
-        return jsonResponse(await fetchBundleJson('districts.geojson.gz'));
+        return jsonResponse(await fetchScopedBundleJson('catalog', 'districts.geojson.gz'));
       }
       if (path.startsWith('/api/config') && method === 'GET') {
-        await ensureUser();
-        return jsonResponse(await fetchBundleJson('config.json.gz'));
+        return await handleGetConfig();
       }
       if (path.startsWith('/api/enquiries') && method === 'GET') {
         const live = await loadLiveMaps();
@@ -908,6 +1097,14 @@
         await submitAgentCommand('Update engine_config.json & recompute vault', 'CONFIG_CHANGE', body);
         return jsonResponse({ ok: true, queued_for_mac: true });
       }
+      if (path.startsWith('/api/mobility/fetch-exact') && method === 'POST') {
+        if (currentUserRole !== 'admin') {
+          return jsonResponse({ ok: false, error: 'Exact TfL routing requires admin role.' }, 403);
+        }
+        const pid = String(body.pid || '').trim();
+        await submitAgentCommand(`Seed exact TfL route for #${pid}`, 'ROUTE_SEED_PID', { pid });
+        return jsonResponse({ ok: true, queued_for_mac: true });
+      }
 
       return jsonResponse({ ok: false, error: `Endpoint ${path} is local Mac only.` }, 501);
     } catch (err) {
@@ -922,12 +1119,9 @@
     uploadViewingPhoto,
     submitAgentCommand,
     saveUserPrefs,
-    refreshCloudCache: async () => {
-      manifestPromise = null;
-      memJsonCache.clear();
-      await idbClear();
-    },
+    refreshCloudCache: clearAllCaches,
     signOut: async () => {
+      await clearAllCaches();
       await getClient().auth.signOut();
       window.location.reload();
     },

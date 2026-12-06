@@ -3,11 +3,12 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://unpkg.com https://cdn.tailwindcss.com; style-src 'self' 'unsafe-inline' https://unpkg.com; img-src 'self' data: blob: https:; connect-src 'self' http://127.0.0.1:8766 https://*.supabase.co; object-src 'none'; base-uri 'self';" />
   <title id="app-title">PROPERTY_FINDER — Unified Control Center</title>
   <script src="https://cdn.tailwindcss.com"></script>
-  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
-  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.min.js"></script>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha384-sHL9NAb7lN7rfvG5lfHpm643Xkcjzp4jFvuavGOndn6pjVqS6ny56CAt3nsEVT4H" crossorigin="anonymous" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha384-cxOPjt7s7Iz04uaHJceBmS+qpjv2JkIHNVcuOrM+YHwZOmJGBXI00mdUXEq65HTH" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.min.js" integrity="sha384-WNkkpSDVun++lc5olg6hk3UJoG6WIndnfdfLtjOTYBJYWqroRMUETn46wGgXAmM5" crossorigin="anonymous"></script>
   <script src="./cloud_bridge.js"></script>
   <style>
     :root {
@@ -353,6 +354,10 @@
               <span class="font-semibold">Max SO Full Market Value / FMV (£)</span>
               <input id="hf-max-so-fmv" type="number" step="10000" class="w-full px-2.5 py-1.5 rounded border border-[var(--border)] bg-[var(--background)] font-mono" />
             </label>
+            <label class="space-y-1 col-span-2">
+              <span class="font-semibold">Max Annual Service Charge (£/yr)</span>
+              <input id="hf-max-sc" type="number" step="250" class="w-full px-2.5 py-1.5 rounded border border-[var(--border)] bg-[var(--background)] font-mono" />
+            </label>
           </div>
         </div>
 
@@ -389,13 +394,13 @@
           </div>
           <div class="pt-2 flex items-center justify-between gap-2 border-t border-[var(--border)]">
             <span id="save-msg" class="text-[11px] text-[var(--muted-foreground)]">Run <code>python3 -m src.v2.cli serve-backoffice</code> for 1-click live save, or edit <code>config/engine_config.json</code>.</span>
-            <button onclick="saveHardFilters()" class="px-4 py-2 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] font-bold">Save &amp; Re-Filter Vault</button>
+            <button id="btn-save-hard-filters" onclick="saveHardFilters()" class="px-4 py-2 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] font-bold">Save &amp; Re-Filter Vault</button>
           </div>
         </div>
       </div>
 
       <!-- 1.3 Buyer Financial & Mortgage Profile -->
-      <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 space-y-3 text-xs">
+      <div id="panel-hard-financial" class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 space-y-3 text-xs">
         <div>
           <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-[var(--secondary)] text-[var(--secondary-foreground)]">LEVEL 1.3 — MORTGAGE &amp; FINANCIAL ASSUMPTIONS</span>
           <h2 class="text-sm font-bold mt-1">Mortgage Rate, Deposit &amp; Benchmark Rent</h2>
@@ -617,6 +622,21 @@
     function escHtml(s) {
       return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
     }
+    function encPid(s) {
+      return encodeURIComponent(String(s ?? '')).replace(/'/g, '%27');
+    }
+    function safeUrl(u) {
+      const raw = String(u ?? '').trim();
+      if (!raw) return '#';
+      if (/^data:image\/(?:jpeg|png|webp|gif);base64,/i.test(raw)) return raw;
+      try {
+        const parsed = new URL(raw, window.location.origin);
+        if (parsed.protocol === 'https:' || parsed.protocol === 'http:' || parsed.protocol === 'blob:') {
+          return parsed.href;
+        }
+      } catch (_) {}
+      return '#';
+    }
     let activeEnqFilter = 'ALL';
     let modalEnqPid = null;
     const LOCAL_DEC_KEY = 'pf_v23_local_decisions';
@@ -684,7 +704,7 @@
       modalEnqPid = pid;
       document.getElementById('em-prop-title').textContent = `#${it.pid} — ${it.address} (£${it.price.toLocaleString()})`;
       const sel = document.getElementById('em-stage');
-      sel.innerHTML = ENQUIRY_STAGES.map(s => `<option value="${s.code}">${s.label}</option>`).join('');
+      sel.innerHTML = ENQUIRY_STAGES.map(s => `<option value="${escHtml(s.code)}">${escHtml(s.label)}</option>`).join('');
       const enq = it.enquiry || {};
       sel.value = enq.enquiry_stage || 'ENQUIRED_CALLED';
       document.getElementById('em-competing').checked = Boolean(enq.has_competing_offer);
@@ -697,7 +717,7 @@
       const hist = document.getElementById('em-history');
       const notes = it.notes || [];
       hist.innerHTML = notes.length
-        ? notes.map(n => `<div class="p-2 rounded bg-[var(--background)] border border-[var(--border)]"><div class="flex justify-between text-[10px] text-[var(--muted-foreground)] font-mono"><span>${n.note_kind}</span><span>${fmtTs(n.created_at)}</span></div><div class="mt-0.5">${n.note_body}</div></div>`).join('')
+        ? notes.map(n => `<div class="p-2 rounded bg-[var(--background)] border border-[var(--border)]"><div class="flex justify-between text-[10px] text-[var(--muted-foreground)] font-mono"><span>${escHtml(n.note_kind)}</span><span>${escHtml(fmtTs(n.created_at))}</span></div><div class="mt-0.5">${escHtml(n.note_body)}</div></div>`).join('')
         : '<div class="text-[var(--muted-foreground)] italic">No notes logged yet.</div>';
       document.getElementById('enquiry-modal').classList.remove('hidden');
       document.getElementById('em-note').focus();
@@ -793,7 +813,7 @@
     }
 
     async function quickAddNote(pid) {
-      const inp = document.getElementById('qnote-' + pid);
+      const inp = document.getElementById('qnote-' + encPid(pid));
       if (!inp) return;
       const txt = inp.value.trim();
       if (!txt) return;
@@ -841,7 +861,7 @@
         const cls = active
           ? 'px-2.5 py-1 rounded-full bg-[var(--primary)] text-[var(--primary-foreground)] font-bold'
           : 'px-2.5 py-1 rounded-full border border-[var(--border)] bg-[var(--background)] hover:bg-[var(--secondary)] font-semibold';
-        return `<button onclick="activeEnqFilter='${p.code}';renderEnquiriesTab()" class="${cls}">${p.label}</button>`;
+        return `<button onclick="activeEnqFilter=decodeURIComponent('${encPid(p.code)}');renderEnquiriesTab()" class="${cls}">${escHtml(p.label)}</button>`;
       }).join('');
 
       const filtered = tracked.filter(it => {
@@ -860,11 +880,12 @@
       cardsEl.innerHTML = filtered.map(it => {
         const enq = it.enquiry || { enquiry_stage: 'SHORTLISTED', has_competing_offer: false };
         const notes = it.notes || [];
+        const pEnc = encPid(it.pid);
         const detailUrl = './property.html?pid=' + encodeURIComponent(it.pid);
-        const stageOpts = ENQUIRY_STAGES.map(s => `<option value="${s.code}" ${s.code === enq.enquiry_stage ? 'selected' : ''}>${s.label}</option>`).join('');
+        const stageOpts = ENQUIRY_STAGES.map(s => `<option value="${escHtml(s.code)}" ${s.code === enq.enquiry_stage ? 'selected' : ''}>${escHtml(s.label)}</option>`).join('');
         const compBadge = enq.has_competing_offer
-          ? `<button onclick="toggleCompetingOffer('${it.pid}')" class="px-2 py-1 rounded bg-amber-500/20 border border-amber-400 text-amber-300 font-bold">⚠ Competing Offer</button>`
-          : `<button onclick="toggleCompetingOffer('${it.pid}')" class="px-2 py-1 rounded border border-[var(--border)] text-[var(--muted-foreground)] hover:text-amber-300">Flag Competing Offer</button>`;
+          ? `<button onclick="toggleCompetingOffer(decodeURIComponent('${pEnc}'))" class="px-2 py-1 rounded bg-amber-500/20 border border-amber-400 text-amber-300 font-bold">⚠ Competing Offer</button>`
+          : `<button onclick="toggleCompetingOffer(decodeURIComponent('${pEnc}'))" class="px-2 py-1 rounded border border-[var(--border)] text-[var(--muted-foreground)] hover:text-amber-300">Flag Competing Offer</button>`;
         const metaChips = [
           it.agency_name ? `<span class="px-2 py-0.5 rounded bg-[var(--secondary)] font-mono">🏢 ${escHtml(it.agency_name)}</span>` : '',
           enq.viewing_at ? `<span class="px-2 py-0.5 rounded bg-sky-500/20 text-sky-300 font-mono">📅 ${escHtml(enq.viewing_at)}</span>` : '',
@@ -873,7 +894,7 @@
         ].filter(Boolean).join(' ');
         const notesHtml = notes.slice(0, 4).map(n => `
           <div class="p-2 rounded bg-[var(--background)] border border-[var(--border)] text-[11px]">
-            <span class="font-mono text-[10px] text-[var(--muted-foreground)] mr-2">${fmtTs(n.created_at)}</span>
+            <span class="font-mono text-[10px] text-[var(--muted-foreground)] mr-2">${escHtml(fmtTs(n.created_at))}</span>
             <span>${escHtml(n.note_body)}</span>
           </div>
         `).join('');
@@ -881,32 +902,32 @@
           <div class="bg-[var(--card)] border ${enq.has_competing_offer ? 'border-amber-500/60' : 'border-[var(--border)]'} rounded-xl p-3.5 text-xs space-y-2.5">
             <div class="flex flex-wrap items-start justify-between gap-3">
               <div class="flex items-start gap-3">
-                ${it.image_url ? `<img src="${it.image_url}" class="w-24 h-16 object-cover rounded-lg border border-[var(--border)] shrink-0" />` : ''}
+                ${it.image_url ? `<img src="${escHtml(safeUrl(it.image_url))}" class="w-24 h-16 object-cover rounded-lg border border-[var(--border)] shrink-0" />` : ''}
                 <div class="space-y-1">
                   <div class="flex flex-wrap items-center gap-2">
-                    <a href="${detailUrl}" target="_blank" class="text-sm font-bold hover:underline">${escHtml(it.address)} ↗</a>
-                    <span class="font-mono text-[11px] text-[var(--muted-foreground)]">#${it.pid} · ${escHtml(it.postcode)} (${escHtml(it.borough)})</span>
+                    <a href="${detailUrl}" target="_blank" rel="noopener noreferrer" class="text-sm font-bold hover:underline">${escHtml(it.address)} ↗</a>
+                    <span class="font-mono text-[11px] text-[var(--muted-foreground)]">#${escHtml(it.pid)} · ${escHtml(it.postcode)} (${escHtml(it.borough)})</span>
                   </div>
                   <div class="flex flex-wrap items-center gap-3 font-mono text-[11px]">
-                    <span class="font-bold">£${it.price.toLocaleString()}</span>
-                    <span class="text-[var(--muted-foreground)]">${it.mechanism}</span>
+                    <span class="font-bold">£${Number(it.price).toLocaleString()}</span>
+                    <span class="text-[var(--muted-foreground)]">${escHtml(it.mechanism)}</span>
                     <span>${it.monthly_cost != null ? '£' + Math.round(it.monthly_cost).toLocaleString() + '/mo' : '—'}</span>
-                    <span class="text-sky-300 font-bold">Score ${it.score != null ? it.score.toFixed(1) : '—'}</span>
-                    <a href="${it.url}" target="_blank" class="underline text-[var(--muted-foreground)]">Rightmove ↗</a>
+                    <span class="text-sky-300 font-bold">Score ${it.score != null ? Number(it.score).toFixed(1) : '—'}</span>
+                    <a href="${escHtml(safeUrl(it.url))}" target="_blank" rel="noopener noreferrer" class="underline text-[var(--muted-foreground)]">${escHtml(it.platform || 'Portal')} ↗</a>
                   </div>
                   ${metaChips ? `<div class="flex flex-wrap gap-1.5 pt-0.5">${metaChips}</div>` : ''}
                 </div>
               </div>
               <div class="flex flex-wrap items-center gap-2">
-                <select onchange="quickStageChange('${it.pid}', this.value)" class="px-2.5 py-1.5 rounded-lg border border-[var(--primary)] bg-[var(--background)] font-bold text-xs">${stageOpts}</select>
+                <select onchange="quickStageChange(decodeURIComponent('${pEnc}'), this.value)" class="px-2.5 py-1.5 rounded-lg border border-[var(--primary)] bg-[var(--background)] font-bold text-xs">${stageOpts}</select>
                 ${compBadge}
-                <button onclick="openEnquiryModal('${it.pid}')" class="px-2.5 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--secondary)] font-semibold">Edit Details</button>
+                <button onclick="openEnquiryModal(decodeURIComponent('${pEnc}'))" class="px-2.5 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--secondary)] font-semibold">Edit Details</button>
               </div>
             </div>
             <div class="space-y-1.5">${notesHtml || '<div class="text-[11px] text-[var(--muted-foreground)] italic">No notes yet.</div>'}</div>
             <div class="flex items-center gap-2 pt-1">
-              <input id="qnote-${it.pid}" onkeydown="if(event.key==='Enter')quickAddNote('${it.pid}')" type="text" placeholder="Quick note (press Enter to append)…" class="flex-1 px-2.5 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--background)] text-xs" />
-              <button onclick="quickAddNote('${it.pid}')" class="px-3 py-1.5 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] font-bold">+ Add Note</button>
+              <input id="qnote-${pEnc}" onkeydown="if(event.key==='Enter')quickAddNote(decodeURIComponent('${pEnc}'))" type="text" placeholder="Quick note (press Enter to append)…" class="flex-1 px-2.5 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--background)] text-xs" />
+              <button onclick="quickAddNote(decodeURIComponent('${pEnc}'))" class="px-3 py-1.5 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] font-bold">+ Add Note</button>
             </div>
           </div>
         `;
@@ -918,7 +939,9 @@
       document.getElementById('hf-min-beds').value = r.min_bedrooms ?? 1;
       document.getElementById('hf-max-open').value = r.max_open_market_price_gbp ?? 375000;
       document.getElementById('hf-max-so-share').value = r.max_so_share_price_gbp ?? 300000;
-      document.getElementById('hf-max-so-fmv').value = r.max_so_full_market_value_gbp ?? 550000;
+      document.getElementById('hf-max-so-fmv').value = r.max_so_full_market_value_gbp ?? 850000;
+      const scEl = document.getElementById('hf-max-sc');
+      if (scEl) scEl.value = r.max_annual_service_charge_gbp ?? 5000;
       document.getElementById('hf-min-lease').value = r.min_lease_years_hard_exclude ?? 100;
       document.getElementById('hf-max-days').value = r.max_days_since_added ?? '';
       document.getElementById('hf-vision-thresh').value = Math.round((r.vision_ex_council_prob_threshold ?? 0.72) * 100);
@@ -946,9 +969,9 @@
         const tr = document.createElement('tr');
         tr.className = 'border-b border-[var(--border)]';
         tr.innerHTML = `
-          <td class="p-2 font-mono">${row.effective_visibility_status}</td>
-          <td class="p-2 font-mono font-semibold">${row.machine_filter_code}</td>
-          <td class="p-2 font-mono font-bold">${row.cnt}</td>
+          <td class="p-2 font-mono">${escHtml(row.effective_visibility_status)}</td>
+          <td class="p-2 font-mono font-semibold">${escHtml(row.machine_filter_code)}</td>
+          <td class="p-2 font-mono font-bold">${Number(row.cnt || 0)}</td>
           <td class="p-2 font-mono ${sent ? 'text-emerald-400 font-bold' : 'text-[var(--muted-foreground)]'}">${sent ? 'YES (Rendered)' : 'NO (Cached in SQLite Only)'}</td>
         `;
         vtb.appendChild(tr);
@@ -978,6 +1001,11 @@
       r.max_so_share_price_gbp = Number(document.getElementById('hf-max-so-share').value || 300000);
       const fmvVal = document.getElementById('hf-max-so-fmv').value.trim();
       r.max_so_full_market_value_gbp = fmvVal === '' ? null : Number(fmvVal);
+      const scValEl = document.getElementById('hf-max-sc');
+      if (scValEl) {
+        const scVal = scValEl.value.trim();
+        r.max_annual_service_charge_gbp = scVal === '' ? null : Number(scVal);
+      }
       const leaseVal = document.getElementById('hf-min-lease').value.trim();
       r.min_lease_years_hard_exclude = leaseVal === '' ? null : Number(leaseVal);
       const daysVal = document.getElementById('hf-max-days').value.trim();
@@ -1009,6 +1037,10 @@
       if (updated.search_channels && updated.search_channels.STANDARD_FLATS) {
         updated.search_channels.STANDARD_FLATS.min_bedrooms = r.min_bedrooms;
         updated.search_channels.STANDARD_FLATS.max_price_gbp = r.max_open_market_price_gbp;
+      }
+      if (updated.search_channels && updated.search_channels.SHARE_TO_BUY_SO) {
+        updated.search_channels.SHARE_TO_BUY_SO.min_bedrooms = r.min_bedrooms;
+        updated.search_channels.SHARE_TO_BUY_SO.max_full_market_price_gbp = r.max_so_full_market_value_gbp;
       }
 
       try {
@@ -1136,7 +1168,7 @@
         const checked = sel.size === 0 ? false : sel.has(v);
         const lbl = document.createElement('label');
         lbl.className = 'flex items-center justify-between gap-2 px-1.5 py-1 rounded hover:bg-[var(--secondary)] cursor-pointer';
-        lbl.innerHTML = `<span class="flex items-center gap-1.5 truncate"><input type="checkbox" ${checked ? 'checked' : ''} /> <span class="truncate">${v}</span></span><span class="font-mono text-[10px] text-[var(--muted-foreground)]">${cnt}</span>`;
+        lbl.innerHTML = `<span class="flex items-center gap-1.5 truncate"><input type="checkbox" ${checked ? 'checked' : ''} /> <span class="truncate">${escHtml(v)}</span></span><span class="font-mono text-[10px] text-[var(--muted-foreground)]">${cnt}</span>`;
         lbl.querySelector('input').addEventListener('change', (ev) => {
           if (ev.target.checked) sel.add(v); else sel.delete(v);
           updateMultiBtnLabels();
@@ -1217,8 +1249,17 @@
       render();
     }
 
+    function syncMobileFilterInputs() {
+      const pairs = [['f-addr', 'm-addr'], ['f-score', 'm-score'], ['f-work', 'm-work']];
+      pairs.forEach(([deskId, mobId]) => {
+        const d = document.getElementById(deskId);
+        const m = document.getElementById(mobId);
+        if (d && m) m.value = d.value || '';
+      });
+    }
+
     function clearAllFilters() {
-      ['f-pid','f-addr','f-work','f-centre','f-walk','f-rent-pct','f-score','f-date','f-date-window','f-min-inc-expr'].forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; });
+      ['f-pid','f-addr','f-work','f-centre','f-walk','f-rent-pct','f-score','f-date','f-date-window','f-min-inc-expr','m-addr','m-score','m-work'].forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; });
       const mio = document.getElementById('f-min-inc-only'); if (mio) mio.checked = false;
       const hlrb = document.getElementById('f-hide-low-rent-bypass'); if (hlrb) hlrb.checked = false;
       MULTI_COLS.forEach(c => { selectedSets[c].clear(); excludeModes[c] = false; });
@@ -1471,15 +1512,17 @@
         const removed = isRem(it);
         const tr = document.createElement('tr');
         tr.className = 'border-b border-[var(--border)] ' + (removed ? 'opacity-55 ' : '') + (entry.isChild ? 'bg-slate-900/60' : '');
+        const pEnc = encPid(it.pid);
+        const bKeyEnc = entry.bKey ? encPid(entry.bKey) : '';
         const bGroupPill = entry.sibCount > 0
-          ? ` <button onclick="toggleBuildingGroup('${entry.bKey.replace(/'/g, "\\'")}')" class="px-1.5 py-0.5 rounded bg-sky-500/20 hover:bg-sky-500/35 text-sky-300 border border-sky-500/40 font-mono text-[9px] font-bold">${expandedBuildingGroups.has(entry.bKey) ? '▾ Hide' : '🏢 +' + entry.sibCount + ' plots ▾'}</button>`
+          ? ` <button onclick="toggleBuildingGroup(decodeURIComponent('${bKeyEnc}'))" class="px-1.5 py-0.5 rounded bg-sky-500/20 hover:bg-sky-500/35 text-sky-300 border border-sky-500/40 font-mono text-[9px] font-bold">${expandedBuildingGroups.has(entry.bKey) ? '▾ Hide' : '🏢 +' + entry.sibCount + ' plots ▾'}</button>`
           : (entry.isChild ? '<span class="text-sky-400 font-mono mr-1">↳</span>' : '');
         const detailUrl = './property.html?pid=' + encodeURIComponent(it.pid);
         const gRank = globalRankByPid.get(it.pid) ?? (i + 1);
         const showFilterIdx = (gRank !== (i + 1));
-        const idxBadge = `<a href="${detailUrl}" target="_blank" title="London-Wide Rank #${gRank} (Filtered Row #${i + 1}) — Open Detail Page" class="px-2 py-0.5 rounded bg-[var(--secondary)] hover:bg-[var(--primary)] hover:text-[var(--primary-foreground)] font-mono font-bold inline-block transition whitespace-nowrap">#${gRank} ↗</a>${showFilterIdx ? `<div class="text-[9px] text-[var(--muted-foreground)] font-mono mt-0.5 text-center">(${i + 1})</div>` : ''}`;
+        const idxBadge = `<a href="${detailUrl}" target="_blank" rel="noopener noreferrer" title="London-Wide Rank #${gRank} (Filtered Row #${i + 1}) — Open Detail Page" class="px-2 py-0.5 rounded bg-[var(--secondary)] hover:bg-[var(--primary)] hover:text-[var(--primary-foreground)] font-mono font-bold inline-block transition whitespace-nowrap">#${gRank} ↗</a>${showFilterIdx ? `<div class="text-[9px] text-[var(--muted-foreground)] font-mono mt-0.5 text-center">(${i + 1})</div>` : ''}`;
         const img = it.image_url
-          ? `<button onclick="openGalleryLightbox('${it.pid}')" title="Click to browse larger photos" class="block focus:outline-none group relative"><img src="${it.image_url}" class="w-16 h-11 object-cover rounded border border-[var(--border)] group-hover:border-[var(--primary)] transition" loading="lazy" /><span class="absolute bottom-0.5 right-0.5 bg-black/75 text-[9px] px-1 rounded text-white font-mono">🔍</span></button>`
+          ? `<button onclick="openGalleryLightbox(decodeURIComponent('${pEnc}'))" title="Click to browse larger photos" class="block focus:outline-none group relative"><img src="${escHtml(safeUrl(it.image_url))}" class="w-16 h-11 object-cover rounded border border-[var(--border)] group-hover:border-[var(--primary)] transition" loading="lazy" /><span class="absolute bottom-0.5 right-0.5 bg-black/75 text-[9px] px-1 rounded text-white font-mono">🔍</span></button>`
           : `<div class="w-16 h-11 rounded border border-[var(--border)] flex items-center justify-center text-[10px]">—</div>`;
         const rentTag = it.rent_est ? `<div class="text-[10px] text-amber-400 font-mono">⚠ Rent est 2.75%</div>` : '';
         const effKind = loc ? (loc.action === 'FAVOURITE' ? 'FAVOURITE' : (loc.action === 'REJECTED' ? 'MANUALLY_REMOVED' : 'ACTIVE')) : it.status_kind;
@@ -1489,36 +1532,36 @@
         const notePill = (it.notes && it.notes.length) ? ` <span class="px-1 py-0.5 rounded bg-sky-500/20 text-sky-300 font-mono text-[9px]">📝 ${it.notes.length}</span>` : '';
         const statusCell = `<span class="${colorMap[effKind] || ''}">${escHtml(effLabel)}</span>${compPill}${notePill}<div class="text-[10px] text-[var(--muted-foreground)] truncate max-w-[160px]" title="${escHtml(effNote)}">${escHtml(effNote)}</div>`;
         const actionCell = removed
-          ? `<div class="flex items-center gap-1"><button onclick="openEnquiryModal('${it.pid}')" title="Enquiry Stage & Notes" class="px-2 py-1 rounded border border-sky-500/40 text-sky-300 hover:bg-sky-500/10 font-bold">📝</button><button onclick="restoreItem('${it.pid}')" title="Restore Property" class="px-2 py-1 rounded border border-emerald-500/40 text-emerald-400 hover:bg-emerald-500/10 font-bold">↺</button></div>`
-          : `<div class="flex items-center gap-1"><button onclick="openActionModal('${it.pid}','FAVOURITE')" title="Mark Favourite" class="px-2 py-1 rounded border border-amber-500/40 text-amber-400 hover:bg-amber-500/10 font-bold">★</button><button onclick="openEnquiryModal('${it.pid}')" title="Enquiry Stage & Notes" class="px-2 py-1 rounded border border-sky-500/40 text-sky-300 hover:bg-sky-500/10 font-bold">📝</button><button onclick="openActionModal('${it.pid}','REJECTED')" title="Disapprove / Move to Bottom" class="px-2 py-1 rounded border border-red-500/40 text-red-400 hover:bg-red-500/10 font-bold">✕</button></div>`;
+          ? `<div class="flex items-center gap-1"><button onclick="openEnquiryModal(decodeURIComponent('${pEnc}'))" title="Enquiry Stage & Notes" class="px-2 py-1 rounded border border-sky-500/40 text-sky-300 hover:bg-sky-500/10 font-bold">📝</button><button onclick="restoreItem(decodeURIComponent('${pEnc}'))" title="Restore Property" class="px-2 py-1 rounded border border-emerald-500/40 text-emerald-400 hover:bg-emerald-500/10 font-bold">↺</button></div>`
+          : `<div class="flex items-center gap-1"><button onclick="openActionModal(decodeURIComponent('${pEnc}'),'FAVOURITE')" title="Mark Favourite" class="px-2 py-1 rounded border border-amber-500/40 text-amber-400 hover:bg-amber-500/10 font-bold">★</button><button onclick="openEnquiryModal(decodeURIComponent('${pEnc}'))" title="Enquiry Stage & Notes" class="px-2 py-1 rounded border border-sky-500/40 text-sky-300 hover:bg-sky-500/10 font-bold">📝</button><button onclick="openActionModal(decodeURIComponent('${pEnc}'),'REJECTED')" title="Disapprove / Move to Bottom" class="px-2 py-1 rounded border border-red-500/40 text-red-400 hover:bg-red-500/10 font-bold">✕</button></div>`;
         tr.innerHTML = `
           <td class="p-2">${idxBadge}</td>
           <td class="p-2">${img}</td>
-          <td class="p-2 font-mono text-[var(--muted-foreground)]">${it.pid}</td>
-          <td class="p-2 font-mono">${it.platform}${(it.also_on || []).map(a => ` <a href="${a.url}" target="_blank" title="Same physical flat also listed on ${escHtml(a.portal)} (#${escHtml(a.pid)})" class="px-1 py-0.5 rounded bg-teal-500/20 hover:bg-teal-500/35 text-teal-300 border border-teal-500/40 font-mono text-[9px] font-bold">🔗+${escHtml(a.portal)}</a>`).join('')}</td>
-          <td class="p-2">${bGroupPill}<a href="${it.url}" target="_blank" class="underline font-semibold">${escHtml(it.address)}</a>${it.is_low_rent_bypass ? ` <span class="px-1.5 py-0.5 rounded font-mono text-[9px] font-bold bg-amber-500/25 text-amber-200 border border-amber-400/50" title="Low-Rent (&lt;2.5%) Hard-Filter Bypass: ${escHtml(it.bypassed_filter)}">🔓 Bypass: ${escHtml(String(it.bypassed_filter || '').replace(/^EXCLUDED_/, '').replace(/^RULE:/, ''))}</span>` : ''}${it.max_income_cap_gbp != null && it.max_income_cap_gbp < 90000 ? ((it.max_income_adj_pts || 0) > 0 ? ` <span class="px-1.5 py-0.5 rounded font-mono text-[9px] font-bold ${it.max_income_cap_gbp <= 60000 ? 'bg-emerald-500/25 text-emerald-200 border border-emerald-400/40' : 'bg-teal-500/20 text-teal-200 border border-teal-400/30'}" title="Preferred Low-Competition S106 Max Income Cap: £${Math.round(it.max_income_cap_gbp).toLocaleString()} — disqualifies higher-earning households (+${it.max_income_adj_pts} pts boost)">${it.max_income_cap_gbp <= 60000 ? '🎯 S106 Cap' : '✨ S106 Cap'} £${(it.max_income_cap_gbp / 1000).toFixed(1)}k (+${it.max_income_adj_pts})</span>` : ` <span class="px-1.5 py-0.5 rounded font-mono text-[9px] font-bold bg-rose-600/30 text-rose-200" title="Strict S106 Max Income Cap (£${Math.round(it.max_income_cap_gbp).toLocaleString()}) below configured income (${it.max_income_adj_pts || 0} pts)">⚠️ Cap £${(it.max_income_cap_gbp / 1000).toFixed(1)}k</span>`) : ''}${it.min_income_req_gbp != null ? ` <span class="px-1.5 py-0.5 rounded font-mono text-[9px] font-bold ${it.min_income_req_gbp > 60000 ? 'bg-rose-500/25 text-rose-200' : (it.min_income_req_gbp > 56000 ? 'bg-amber-500/25 text-amber-200' : (it.min_income_req_gbp <= 52000 ? 'bg-emerald-500/25 text-emerald-200' : 'bg-slate-600/40 text-slate-200'))}" title="Explicit Minimum Income Requirement: £${Math.round(it.min_income_req_gbp).toLocaleString()} (score adj: ${(it.min_income_adj_pts || 0) > 0 ? '+' : ''}${it.min_income_adj_pts || 0} pts)">💰 Min £${(it.min_income_req_gbp / 1000).toFixed(1)}k${(it.min_income_adj_pts || 0) !== 0 ? ` (${(it.min_income_adj_pts || 0) > 0 ? '+' : ''}${it.min_income_adj_pts})` : ''}</span>` : ''}${ruleBadges(it)}${it.has_pool ? ' <span class="px-1.5 py-0.5 rounded bg-cyan-500/20 text-cyan-300 font-mono text-[10px]">🏊 Pool</span>' : ''}${it.needs_modernisation ? ` <span class="px-1.5 py-0.5 rounded bg-orange-500/25 text-orange-200 font-mono text-[9px]" title="Needs Modernisation (${escHtml(it.modernisation_reason || 'Turnkey Refurb')}): +£${(it.imputed_refurb_gbp||35000).toLocaleString()} cash CapEx + hassle penalty">🛠️ Mod +£${Math.round((it.imputed_refurb_gbp||35000)/1000)}k</span>` : ''}${it.has_sloped_roof ? ' <span class="px-1.5 py-0.5 rounded bg-indigo-500/25 text-indigo-200 font-mono text-[9px]" title="Attic / Sloped Roof / Tilted Velux Window (-8 pts)">📐 Roof/Velux</span>' : ''}${it.is_quirky_split ? ' <span class="px-1.5 py-0.5 rounded bg-purple-500/25 text-purple-200 font-mono text-[9px]" title="Split-level / quirky internal stairs (-6.5 pts)">🪜 Split-Level</span>' : ''}${it.vision_label === 'INTERIOR_PHOTOS_ONLY' ? ' <span class="px-1 py-0.5 rounded bg-slate-700/70 text-amber-300 font-mono text-[9px]" title="Agent uploaded interior photos only — no exterior shot found">⚠ No Ext Photo</span>' : (it.vision_label === 'KEEP_GOOD_BUILDING' ? ' <span class="px-1 py-0.5 rounded bg-emerald-500/20 text-emerald-300 font-mono text-[9px]">✓ Good Bldg</span>' : (it.vision_prob != null && it.vision_prob >= 0.48 ? ` <span class="px-1 py-0.5 rounded bg-amber-500/20 text-amber-300 font-mono text-[9px]" title="Outside Ugliness / Ex-Council prob: ${Math.round(it.vision_prob*100)}%">🏢 ${Math.round(it.vision_prob*100)}%?</span>` : ''))}${it.vision_cond_prob != null && it.vision_cond_prob >= 0.64 ? ` <span class="px-1 py-0.5 rounded bg-fuchsia-500/20 text-fuchsia-300 font-mono text-[9px]" title="Inside Ugliness / Exposed Boiler Pipes / Quirky Bathroom: ${Math.round(it.vision_cond_prob*100)}%">🚩 In ${Math.round(it.vision_cond_prob*100)}%</span>` : ''}${it.vision_kitchen_prob != null && it.vision_kitchen_prob >= 0.58 ? ` <span class="px-1 py-0.5 rounded bg-yellow-500/20 text-yellow-300 font-mono text-[9px]" title="Small/Cramped Kitchen prob: ${Math.round(it.vision_kitchen_prob*100)}%">🍳 Kit ${Math.round(it.vision_kitchen_prob*100)}%</span>` : ''}</td>
-          <td class="p-2 font-mono font-semibold">${it.postcode}</td>
-          <td class="p-2">${escHtml(it.area)}${it.affluence != null ? `<div class="font-mono text-[10px] mt-0.5 ${it.affluence >= 72 ? 'text-emerald-400 font-semibold' : (it.affluence >= 55 ? 'text-sky-300' : (it.affluence < 45 ? 'text-amber-400' : 'text-[var(--muted-foreground)]'))}" title="Pure Affluence Score: ${it.affluence}/100 (Street LSOA21: ${it.lsoa_affluence != null ? it.lsoa_affluence : '—'})">Affl ${Math.round(it.affluence)}</div>` : ''}</td>
-          <td class="p-2 font-semibold">${it.borough}</td>
+          <td class="p-2 font-mono text-[var(--muted-foreground)]">${escHtml(it.pid)}</td>
+          <td class="p-2 font-mono">${escHtml(it.platform)}${(it.also_on || []).map(a => ` <a href="${escHtml(safeUrl(a.url))}" target="_blank" rel="noopener noreferrer" title="Same physical flat also listed on ${escHtml(a.portal)} (#${escHtml(a.pid)})" class="px-1 py-0.5 rounded bg-teal-500/20 hover:bg-teal-500/35 text-teal-300 border border-teal-500/40 font-mono text-[9px] font-bold">🔗+${escHtml(a.portal)}</a>`).join('')}</td>
+          <td class="p-2">${bGroupPill}<a href="${escHtml(safeUrl(it.url))}" target="_blank" rel="noopener noreferrer" class="underline font-semibold">${escHtml(it.address)}</a>${it.is_low_rent_bypass ? ` <span class="px-1.5 py-0.5 rounded font-mono text-[9px] font-bold bg-amber-500/25 text-amber-200 border border-amber-400/50" title="Low-Rent (&lt;2.5%) Hard-Filter Bypass: ${escHtml(it.bypassed_filter)}">🔓 Bypass: ${escHtml(String(it.bypassed_filter || '').replace(/^EXCLUDED_/, '').replace(/^RULE:/, ''))}</span>` : ''}${it.max_income_cap_gbp != null && it.max_income_cap_gbp < 90000 ? ((it.max_income_adj_pts || 0) > 0 ? ` <span class="px-1.5 py-0.5 rounded font-mono text-[9px] font-bold ${it.max_income_cap_gbp <= 60000 ? 'bg-emerald-500/25 text-emerald-200 border border-emerald-400/40' : 'bg-teal-500/20 text-teal-200 border border-teal-400/30'}" title="Preferred Low-Competition S106 Max Income Cap: £${Math.round(it.max_income_cap_gbp).toLocaleString()} — disqualifies higher-earning households (+${it.max_income_adj_pts} pts boost)">${it.max_income_cap_gbp <= 60000 ? '🎯 S106 Cap' : '✨ S106 Cap'} £${(it.max_income_cap_gbp / 1000).toFixed(1)}k (+${it.max_income_adj_pts})</span>` : ` <span class="px-1.5 py-0.5 rounded font-mono text-[9px] font-bold bg-rose-600/30 text-rose-200" title="Strict S106 Max Income Cap (£${Math.round(it.max_income_cap_gbp).toLocaleString()}) below configured income (${it.max_income_adj_pts || 0} pts)">⚠️ Cap £${(it.max_income_cap_gbp / 1000).toFixed(1)}k</span>`) : ''}${it.min_income_req_gbp != null ? ` <span class="px-1.5 py-0.5 rounded font-mono text-[9px] font-bold ${it.min_income_req_gbp > 60000 ? 'bg-rose-500/25 text-rose-200' : (it.min_income_req_gbp > 56000 ? 'bg-amber-500/25 text-amber-200' : (it.min_income_req_gbp <= 52000 ? 'bg-emerald-500/25 text-emerald-200' : 'bg-slate-600/40 text-slate-200'))}" title="Explicit Minimum Income Requirement: £${Math.round(it.min_income_req_gbp).toLocaleString()} (score adj: ${(it.min_income_adj_pts || 0) > 0 ? '+' : ''}${it.min_income_adj_pts || 0} pts)">💰 Min £${(it.min_income_req_gbp / 1000).toFixed(1)}k${(it.min_income_adj_pts || 0) !== 0 ? ` (${(it.min_income_adj_pts || 0) > 0 ? '+' : ''}${it.min_income_adj_pts})` : ''}</span>` : ''}${ruleBadges(it)}${it.has_pool ? ' <span class="px-1.5 py-0.5 rounded bg-cyan-500/20 text-cyan-300 font-mono text-[10px]">🏊 Pool</span>' : ''}${it.needs_modernisation ? ` <span class="px-1.5 py-0.5 rounded bg-orange-500/25 text-orange-200 font-mono text-[9px]" title="Needs Modernisation (${escHtml(it.modernisation_reason || 'Turnkey Refurb')}): ${it.imputed_refurb_gbp ? '+£' + Number(it.imputed_refurb_gbp).toLocaleString() + ' cash CapEx + ' : ''}hassle penalty">🛠️ Mod${it.imputed_refurb_gbp ? ' +£' + Math.round(Number(it.imputed_refurb_gbp)/1000) + 'k' : ''}</span>` : ''}${it.has_sloped_roof ? ' <span class="px-1.5 py-0.5 rounded bg-indigo-500/25 text-indigo-200 font-mono text-[9px]" title="Attic / Sloped Roof / Tilted Velux Window (-8 pts)">📐 Roof/Velux</span>' : ''}${it.is_quirky_split ? ' <span class="px-1.5 py-0.5 rounded bg-purple-500/25 text-purple-200 font-mono text-[9px]" title="Split-level / quirky internal stairs (-6.5 pts)">🪜 Split-Level</span>' : ''}${it.vision_label === 'INTERIOR_PHOTOS_ONLY' ? ' <span class="px-1 py-0.5 rounded bg-slate-700/70 text-amber-300 font-mono text-[9px]" title="Agent uploaded interior photos only — no exterior shot found">⚠ No Ext Photo</span>' : (it.vision_label === 'KEEP_GOOD_BUILDING' ? ' <span class="px-1 py-0.5 rounded bg-emerald-500/20 text-emerald-300 font-mono text-[9px]">✓ Good Bldg</span>' : (it.vision_prob != null && it.vision_prob >= 0.48 ? ` <span class="px-1 py-0.5 rounded bg-amber-500/20 text-amber-300 font-mono text-[9px]" title="Outside Ugliness / Ex-Council prob: ${Math.round(it.vision_prob*100)}%">🏢 ${Math.round(it.vision_prob*100)}%?</span>` : ''))}${it.vision_cond_prob != null && it.vision_cond_prob >= 0.64 ? ` <span class="px-1 py-0.5 rounded bg-fuchsia-500/20 text-fuchsia-300 font-mono text-[9px]" title="Inside Ugliness / Exposed Boiler Pipes / Quirky Bathroom: ${Math.round(it.vision_cond_prob*100)}%">🚩 In ${Math.round(it.vision_cond_prob*100)}%</span>` : ''}${it.vision_kitchen_prob != null && it.vision_kitchen_prob >= 0.58 ? ` <span class="px-1 py-0.5 rounded bg-yellow-500/20 text-yellow-300 font-mono text-[9px]" title="Small/Cramped Kitchen prob: ${Math.round(it.vision_kitchen_prob*100)}%">🍳 Kit ${Math.round(it.vision_kitchen_prob*100)}%</span>` : ''}</td>
+          <td class="p-2 font-mono font-semibold">${escHtml(it.postcode)}</td>
+          <td class="p-2">${escHtml(it.area)}${it.affluence != null ? `<div class="font-mono text-[10px] mt-0.5 ${it.affluence >= 72 ? 'text-emerald-400 font-semibold' : (it.affluence >= 55 ? 'text-sky-300' : (it.affluence < 45 ? 'text-amber-400' : 'text-[var(--muted-foreground)]'))}" title="Pure Affluence Score: ${escHtml(it.affluence)}/100 (Street LSOA21: ${it.lsoa_affluence != null ? escHtml(it.lsoa_affluence) : '—'})">Affl ${Math.round(it.affluence)}</div>` : ''}</td>
+          <td class="p-2 font-semibold">${escHtml(it.borough)}</td>
           <td class="p-2 font-mono text-[11px]" title="${escHtml(it.to_work_label || '')} (${escHtml(it.route_provenance || 'UNKNOWN_ROUTE')})">
-            ${it.to_work_min != null ? `<span class="px-1.5 py-0.5 rounded font-bold text-white" style="background:${commuteShade(it.to_work_min,'work')}">${it.to_work_min}m</span>${it.delta_work_vs_now != null ? `<div class="text-[10px] ${it.delta_work_vs_now <= 0 ? 'text-emerald-400' : 'text-amber-300'}">${it.delta_work_vs_now > 0 ? '+' : ''}${it.delta_work_vs_now}m vs now</div>` : ''}` : '<span class="text-slate-500">—</span>'}
+            ${it.to_work_min != null ? `<span class="px-1.5 py-0.5 rounded font-bold text-white" style="background:${commuteShade(it.to_work_min,'work')}">${Number(it.to_work_min)}m</span>${it.delta_work_vs_now != null ? `<div class="text-[10px] ${it.delta_work_vs_now <= 0 ? 'text-emerald-400' : 'text-amber-300'}">${it.delta_work_vs_now > 0 ? '+' : ''}${Number(it.delta_work_vs_now)}m vs now</div>` : ''}` : '<span class="text-slate-500">—</span>'}
           </td>
           <td class="p-2 font-mono text-[11px]" title="${escHtml(it.to_centre_label || '')}">
-            ${it.to_centre_min != null ? `<span class="px-1.5 py-0.5 rounded font-bold text-white" style="background:${commuteShade(it.to_centre_min,'centre')}">${it.to_centre_min}m</span><div class="text-[10px] text-[var(--muted-foreground)] truncate max-w-[90px]">${escHtml(it.to_centre_hub || '')}</div>` : '<span class="text-slate-500">—</span>'}
+            ${it.to_centre_min != null ? `<span class="px-1.5 py-0.5 rounded font-bold text-white" style="background:${commuteShade(it.to_centre_min,'centre')}">${Number(it.to_centre_min)}m</span><div class="text-[10px] text-[var(--muted-foreground)] truncate max-w-[90px]">${escHtml(it.to_centre_hub || '')}</div>` : '<span class="text-slate-500">—</span>'}
           </td>
           <td class="p-2 text-[11px]">
-            ${it.nearest_station ? `<div class="truncate max-w-[110px] font-semibold" title="${escHtml(it.nearest_station)}">${escHtml(it.nearest_station.replace(' Underground Station','').replace(' Rail Station',''))}</div><div class="font-mono text-[10px] text-[var(--muted-foreground)]">${it.walk_min != null ? it.walk_min + 'm walk' : ''}</div>` : '<span class="text-slate-500">—</span>'}
+            ${it.nearest_station ? `<div class="truncate max-w-[110px] font-semibold" title="${escHtml(it.nearest_station)}">${escHtml(it.nearest_station.replace(' Underground Station','').replace(' Rail Station',''))}</div><div class="font-mono text-[10px] text-[var(--muted-foreground)]">${it.walk_min != null ? Number(it.walk_min) + 'm walk' : ''}</div>` : '<span class="text-slate-500">—</span>'}
           </td>
-          <td class="p-2 font-mono">${it.beds_type}</td>
-          <td class="p-2 font-mono font-semibold">£${it.price.toLocaleString()}</td>
+          <td class="p-2 font-mono">${escHtml(it.beds_type)}</td>
+          <td class="p-2 font-mono font-semibold">£${Number(it.price).toLocaleString()}</td>
           <td class="p-2 font-mono">${it.full_price != null ? '£' + Math.round(it.full_price).toLocaleString() : '—'}</td>
-          <td class="p-2 font-mono font-semibold">${it.tier}</td>
-          <td class="p-2 font-mono">${it.mechanism}</td>
-          <td class="p-2 font-mono">${it.so_rent_pct != null ? (it.rent_est ? `<span class="text-amber-400" title="Estimated 2.75% fallback">${it.so_rent_pct.toFixed(2)}% <span class="text-[9px]">(est)</span></span>` : `<span class="${it.so_rent_pct <= 2.0 ? 'text-emerald-400 font-bold' : ''}">${it.so_rent_pct.toFixed(2)}%</span>`) : '—'}</td>
-          <td class="p-2 font-mono">${it.lease_yrs != null ? it.lease_yrs + 'y' : '—'}</td>
+          <td class="p-2 font-mono font-semibold">${escHtml(it.tier)}</td>
+          <td class="p-2 font-mono">${escHtml(it.mechanism)}</td>
+          <td class="p-2 font-mono">${it.so_rent_pct != null ? (it.rent_est ? `<span class="text-amber-400" title="Estimated 2.75% fallback">${Number(it.so_rent_pct).toFixed(2)}% <span class="text-[9px]">(est)</span></span>` : `<span class="${it.so_rent_pct <= 2.0 ? 'text-emerald-400 font-bold' : ''}">${Number(it.so_rent_pct).toFixed(2)}%</span>`) : '—'}</td>
+          <td class="p-2 font-mono">${it.lease_yrs != null ? Number(it.lease_yrs) + 'y' : '—'}</td>
           <td class="p-2 font-mono font-semibold">${it.monthly_cost != null ? '£' + Math.round(it.monthly_cost).toLocaleString() + '/mo' + (it.tier === 'Auction' ? ' <span class="text-[10px] text-amber-400">(Guide ⚠)</span>' : '') : '—'}</td>
-          <td class="p-2 font-mono font-bold" title="Own Home: ${it.score_own_home} | Invest: ${it.score_investment} | Wildcard: ${it.score_wildcard}">${it.score != null ? it.score.toFixed(1) : '—'}${rentTag}</td>
-          <td class="p-2 font-mono">${it.date_display}</td>
+          <td class="p-2 font-mono font-bold" title="Own Home: ${escHtml(it.score_own_home)} | Invest: ${escHtml(it.score_investment)} | Wildcard: ${escHtml(it.score_wildcard)}">${it.score != null ? Number(it.score).toFixed(1) : '—'}${rentTag}</td>
+          <td class="p-2 font-mono">${escHtml(it.date_display)}</td>
           <td class="p-2">${statusCell}</td>
           <td class="p-2">${actionCell}</td>
         `;
@@ -1530,6 +1573,7 @@
       if (mobBox) {
         mobBox.innerHTML = pageSlice.map((entry, idxInSlice) => {
           const it = entry.it;
+          const pEnc = encPid(it.pid);
           const i = startIdx + idxInSlice;
           const loc = localDecisions[it.pid];
           const removed = isRem(it);
@@ -1538,17 +1582,17 @@
           const effLabel = it.enquiry && !removed ? it.enquiry.stage_short : (loc ? (loc.action === 'FAVOURITE' ? '★ Favourite' : (loc.action === 'REJECTED' ? '✕ Removed' : 'Active')) : it.status_label);
           const effNote = (it.notes && it.notes.length) ? it.notes[0].note_body.slice(0, 75) : (loc?.reason || it.status_note || '');
           const thumb = it.image_url
-            ? `<button onclick="openGalleryLightbox('${it.pid}')" class="shrink-0 relative"><img src="${it.image_url}" class="w-24 h-20 object-cover rounded-lg border border-[var(--border)]" loading="lazy" /><span class="absolute bottom-1 right-1 bg-black/75 text-[9px] px-1 rounded text-white font-mono">🔍</span></button>`
+            ? `<button onclick="openGalleryLightbox(decodeURIComponent('${pEnc}'))" class="shrink-0 relative"><img src="${escHtml(safeUrl(it.image_url))}" class="w-24 h-20 object-cover rounded-lg border border-[var(--border)]" loading="lazy" /><span class="absolute bottom-1 right-1 bg-black/75 text-[9px] px-1 rounded text-white font-mono">🔍</span></button>`
             : `<div class="w-24 h-20 shrink-0 rounded-lg border border-[var(--border)] flex items-center justify-center text-xs text-[var(--muted-foreground)]">—</div>`;
-          const workBadge = it.to_work_min != null ? `<span class="px-1.5 py-0.5 rounded font-mono font-bold text-white" style="background:${commuteShade(it.to_work_min,'work')}">${it.to_work_min}m FR</span>` : '';
-          const walkTxt = it.nearest_station ? `${escHtml(it.nearest_station.replace(' Underground Station','').replace(' Rail Station',''))}${it.walk_min != null ? ' · ' + it.walk_min + 'm' : ''}` : '';
+          const workBadge = it.to_work_min != null ? `<span class="px-1.5 py-0.5 rounded font-mono font-bold text-white" style="background:${commuteShade(it.to_work_min,'work')}">${Number(it.to_work_min)}m FR</span>` : '';
+          const walkTxt = it.nearest_station ? `${escHtml(it.nearest_station.replace(' Underground Station','').replace(' Rail Station',''))}${it.walk_min != null ? ' · ' + Number(it.walk_min) + 'm' : ''}` : '';
           return `
             <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-3 space-y-2 ${removed ? 'opacity-60' : ''}">
               <div class="flex gap-2.5">
                 ${thumb}
                 <div class="min-w-0 flex-1 space-y-1">
                   <div class="flex items-center justify-between gap-1">
-                    <span class="px-1.5 py-0.5 rounded bg-[var(--secondary)] font-mono font-bold text-[11px]">#${gRank} · ${it.score != null ? it.score.toFixed(1) : '—'}</span>
+                    <span class="px-1.5 py-0.5 rounded bg-[var(--secondary)] font-mono font-bold text-[11px]">#${gRank} · ${it.score != null ? Number(it.score).toFixed(1) : '—'}</span>
                     <span class="px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-300 font-mono text-[10px]">${escHtml(it.mechanism)} · ${escHtml(it.beds_type)}</span>
                   </div>
                   <a href="${detailUrl}" class="block font-bold text-xs leading-snug text-white hover:underline">${escHtml(it.address)}</a>
@@ -1556,10 +1600,10 @@
                 </div>
               </div>
               <div class="flex flex-wrap items-center gap-2 text-[11px] font-mono">
-                <span class="font-bold text-white">£${it.price.toLocaleString()}</span>
+                <span class="font-bold text-white">£${Number(it.price).toLocaleString()}</span>
                 ${it.full_price != null && it.full_price !== it.price ? `<span class="text-[var(--muted-foreground)]">(FMV £${Math.round(it.full_price).toLocaleString()})</span>` : ''}
                 ${it.monthly_cost != null ? `<span class="text-emerald-300 font-semibold">£${Math.round(it.monthly_cost).toLocaleString()}/mo</span>` : ''}
-                ${it.so_rent_pct != null ? `<span class="text-sky-300">Rent ${it.so_rent_pct.toFixed(2)}%</span>` : ''}
+                ${it.so_rent_pct != null ? `<span class="text-sky-300">Rent ${Number(it.so_rent_pct).toFixed(2)}%</span>` : ''}
               </div>
               <div class="flex flex-wrap items-center gap-1.5 text-[10px]">
                 ${workBadge}
@@ -1570,11 +1614,11 @@
               ${effNote ? `<div class="text-[11px] text-[var(--muted-foreground)] truncate">${escHtml(effNote)}</div>` : ''}
               <div class="grid grid-cols-4 gap-1.5 pt-1 border-t border-[var(--border)]/60 text-xs">
                 ${removed
-                  ? `<button onclick="restoreItem('${it.pid}')" class="col-span-2 py-2 rounded-lg border border-emerald-500/40 text-emerald-300 font-bold">↺ Restore</button>`
-                  : `<button onclick="openActionModal('${it.pid}','FAVOURITE')" class="py-2 rounded-lg border border-amber-500/40 text-amber-300 font-bold">★ Fav</button>
-                     <button onclick="openActionModal('${it.pid}','REJECTED')" class="py-2 rounded-lg border border-red-500/40 text-red-300 font-bold">✕ Rej</button>`
+                  ? `<button onclick="restoreItem(decodeURIComponent('${pEnc}'))" class="col-span-2 py-2 rounded-lg border border-emerald-500/40 text-emerald-300 font-bold">↺ Restore</button>`
+                  : `<button onclick="openActionModal(decodeURIComponent('${pEnc}'),'FAVOURITE')" class="py-2 rounded-lg border border-amber-500/40 text-amber-300 font-bold">★ Fav</button>
+                     <button onclick="openActionModal(decodeURIComponent('${pEnc}'),'REJECTED')" class="py-2 rounded-lg border border-red-500/40 text-red-300 font-bold">✕ Rej</button>`
                 }
-                <button onclick="openEnquiryModal('${it.pid}')" class="py-2 rounded-lg border border-sky-500/40 text-sky-300 font-bold">📝 Note</button>
+                <button onclick="openEnquiryModal(decodeURIComponent('${pEnc}'))" class="py-2 rounded-lg border border-sky-500/40 text-sky-300 font-bold">📝 Note</button>
                 <a href="${detailUrl}" class="py-2 rounded-lg bg-[var(--primary)] text-white font-bold text-center">Open →</a>
               </div>
             </div>
@@ -1713,7 +1757,7 @@
       }
 
       try {
-        const res = await fetch(API_BASE + '/api/property/' + pid);
+        const res = await fetch(API_BASE + '/api/property/' + encodeURIComponent(pid));
         const data = await res.json();
         if (res.ok && data.ok && data.property && data.property.media) {
           const m = data.property.media;
@@ -1755,7 +1799,7 @@
 
       const arr = galState.mode === 'floorplans' ? galState.floorplans : galState.photos;
       const cur = arr[galState.idx] || { url: '', caption: '' };
-      document.getElementById('gal-main-img').src = cur.url || '';
+      document.getElementById('gal-main-img').src = cur.url ? safeUrl(cur.url) : '';
       document.getElementById('gal-counter').textContent = arr.length
         ? `${galState.mode === 'floorplans' ? 'Floorplan' : 'Photo'} ${galState.idx + 1} of ${arr.length}`
         : 'No images available';
@@ -1766,7 +1810,7 @@
       arr.forEach((im, idx) => {
         const b = document.createElement('button');
         b.className = 'shrink-0 rounded overflow-hidden border-2 ' + (idx === galState.idx ? 'border-[var(--primary)]' : 'border-transparent opacity-65 hover:opacity-100');
-        b.innerHTML = `<img src="${im.url}" class="w-16 h-12 object-cover" loading="lazy" />`;
+        b.innerHTML = `<img src="${escHtml(safeUrl(im.url))}" class="w-16 h-12 object-cover" loading="lazy" />`;
         b.onclick = () => { galState.idx = idx; renderGalleryView(); };
         thumbs.appendChild(b);
       });
@@ -1790,11 +1834,18 @@
         inputs: {
           'f-pid': document.getElementById('f-pid')?.value || '',
           'f-addr': document.getElementById('f-addr')?.value || '',
+          'f-work': document.getElementById('f-work')?.value || '',
+          'f-centre': document.getElementById('f-centre')?.value || '',
+          'f-walk': document.getElementById('f-walk')?.value || '',
           'f-rent-pct': document.getElementById('f-rent-pct')?.value || '',
           'f-score': document.getElementById('f-score')?.value || '',
           'f-date': document.getElementById('f-date')?.value || '',
           'f-date-window': document.getElementById('f-date-window')?.value || '',
+          'f-min-inc-expr': document.getElementById('f-min-inc-expr')?.value || '',
         },
+        minIncOnly: Boolean(document.getElementById('f-min-inc-only')?.checked),
+        groupByBldg: Boolean(document.getElementById('f-group-bldg')?.checked),
+        activeProfile,
         hideRemoved: Boolean(document.getElementById('f-hide-removed')?.checked),
         hideLowRentBypass: Boolean(document.getElementById('f-hide-low-rent-bypass')?.checked),
         sortKey,
@@ -1806,10 +1857,21 @@
 
     function applySoftFilterState(state) {
       if (!state) return;
-      ['f-pid', 'f-addr', 'f-rent-pct', 'f-score', 'f-date', 'f-date-window'].forEach(id => {
+      ['f-pid', 'f-addr', 'f-work', 'f-centre', 'f-walk', 'f-rent-pct', 'f-score', 'f-date', 'f-date-window', 'f-min-inc-expr'].forEach(id => {
         const el = document.getElementById(id);
         if (el) el.value = (state.inputs && state.inputs[id]) ? state.inputs[id] : '';
       });
+      syncMobileFilterInputs();
+      const mio = document.getElementById('f-min-inc-only');
+      if (mio) mio.checked = Boolean(state.minIncOnly);
+      const gb = document.getElementById('f-group-bldg');
+      if (gb) gb.checked = Boolean(state.groupByBldg);
+      if (state.activeProfile) {
+        activeProfile = state.activeProfile;
+        const ps = document.getElementById('profile-select');
+        if (ps) ps.value = activeProfile;
+        ITEMS.forEach(it => { it.score = it[activeProfile]; });
+      }
       const hr = document.getElementById('f-hide-removed');
       if (hr) hr.checked = Boolean(state.hideRemoved);
       const hlrb = document.getElementById('f-hide-low-rent-bypass');
@@ -1876,7 +1938,7 @@
           const cls = isAct
             ? 'bg-emerald-500 text-slate-950 border-emerald-400 font-bold shadow'
             : 'bg-emerald-500/15 text-emerald-300 border-emerald-500/35 hover:bg-emerald-500/25 font-semibold';
-          return `<button onclick="applySavedSearch('${escHtml(s.id)}')" class="px-2.5 py-1 rounded-lg border transition ${cls}">${escHtml(s.name)}</button>`;
+          return `<button onclick="applySavedSearch(decodeURIComponent('${encPid(s.id)}'))" class="px-2.5 py-1 rounded-lg border transition ${cls}">${escHtml(s.name)}</button>`;
         }).join('');
       }
       const hasAct = Boolean(ACTIVE_SAVED_SEARCH_ID && SAVED_SEARCHES.some(s => s.id === ACTIVE_SAVED_SEARCH_ID));
@@ -2081,10 +2143,10 @@
       clearAllFilters();
       if (outcodes && outcodes.length) {
         outcodes.forEach(oc => selectedSets['postcode'].add(oc));
-        updatePopoverButtonLabel('postcode');
+        updateMultiBtnLabels();
       } else if (borough) {
         selectedSets['borough'].add(borough);
-        updatePopoverButtonLabel('borough');
+        updateMultiBtnLabels();
       }
       switchTab('explorer');
       render();
@@ -2151,13 +2213,13 @@
                 ${escHtml(wkLabel)}: <b>${pa.to_work_min != null ? pa.to_work_min + 'm' : 'Unknown'}</b> ${pa.delta_work_vs_now != null ? '(' + (pa.delta_work_vs_now > 0 ? '+' : '') + pa.delta_work_vs_now + 'm vs now)' : ''}<br/>
                 Centre: <b>${pa.to_centre_min != null ? pa.to_centre_min + 'm' : 'Unknown'}</b> ${pa.to_centre_hub ? '(' + escHtml(pa.to_centre_hub) + ')' : ''}<br/>
                 ${pa.nearest_station ? `Station: ${escHtml(pa.nearest_station)} (${pa.walk_min ?? '?'}m walk)<br/>` : ''}
-                <button onclick='filterTableByOutcodesOrBorough(${JSON.stringify(pa.outcodes)}, null)' style="margin-top:6px;padding:3px 8px;background:#3b82f6;color:#fff;border-radius:4px;font-weight:bold;">Filter Explorer Table →</button>
+                <button onclick="filterTableByOutcodesOrBorough(JSON.parse(decodeURIComponent('${encPid(JSON.stringify(pa.outcodes || []))}')), null)" style="margin-top:6px;padding:3px 8px;background:#3b82f6;color:#fff;border-radius:4px;font-weight:bold;">Filter Explorer Table →</button>
               </div>
             `);
             m.addTo(MAP_LAYER);
           }
           cards.push(`
-            <div onclick='filterTableByOutcodesOrBorough(${JSON.stringify(pa.outcodes)}, null)' class="p-2 rounded-lg bg-[var(--background)] border border-[var(--border)] hover:border-[var(--primary)] cursor-pointer flex items-center justify-between gap-2">
+            <div onclick="filterTableByOutcodesOrBorough(JSON.parse(decodeURIComponent('${encPid(JSON.stringify(pa.outcodes || []))}')), null)" class="p-2 rounded-lg bg-[var(--background)] border border-[var(--border)] hover:border-[var(--primary)] cursor-pointer flex items-center justify-between gap-2">
               <div class="min-w-0">
                 <div class="font-semibold truncate">${escHtml(pa.label)} ${pa.lifestyle_override ? '✨' : ''}</div>
                 <div class="text-[10px] text-[var(--muted-foreground)]">${pa.listing_count} flats · ${pa.to_centre_min != null ? 'Centre ' + pa.to_centre_min + 'm' : 'Centre —'}</div>
@@ -2184,7 +2246,7 @@
             m.addTo(MAP_LAYER);
           });
           const regBtns = !DRILL_REGION ? MAP_DATA.regions.map(r => `
-            <div onclick="DRILL_REGION='${escHtml(r.region)}';renderMapLayer();" class="p-2 rounded-lg bg-[var(--secondary)] hover:border-[var(--primary)] border border-[var(--border)] cursor-pointer flex justify-between">
+            <div onclick="DRILL_REGION=decodeURIComponent('${encPid(r.region)}');renderMapLayer();" class="p-2 rounded-lg bg-[var(--secondary)] hover:border-[var(--primary)] border border-[var(--border)] cursor-pointer flex justify-between">
               <span class="font-bold">${escHtml(r.region)} London</span>
               <span class="font-mono text-[11px]">${r.listing_count} flats</span>
             </div>
@@ -2193,7 +2255,7 @@
             const mins = pickMetricMinutes(b, dest, travel);
             const col = commuteShade(mins, dest);
             return `
-              <div onclick="DRILL_BOROUGH='${escHtml(b.borough)}';renderMapLayer();" class="p-2 rounded-lg bg-[var(--background)] border border-[var(--border)] hover:border-[var(--primary)] cursor-pointer flex items-center justify-between">
+              <div onclick="DRILL_BOROUGH=decodeURIComponent('${encPid(b.borough)}');renderMapLayer();" class="p-2 rounded-lg bg-[var(--background)] border border-[var(--border)] hover:border-[var(--primary)] cursor-pointer flex items-center justify-between">
                 <div><div class="font-semibold">${escHtml(b.borough)}</div><div class="text-[10px] text-[var(--muted-foreground)]">${b.listing_count} flats · ${b.routed_count} routed</div></div>
                 <span class="px-2 py-0.5 rounded font-mono font-bold text-white" style="background:${col}">${mins != null ? mins + 'm' : '—'}</span>
               </div>
@@ -2214,11 +2276,11 @@
                   <strong>#${escHtml(it.pid)} · ${escHtml(it.address)}</strong><br/>
                   £${Number(it.price).toLocaleString()} (${escHtml(it.mechanism)}) · ${it.monthly_cost != null ? '£' + Math.round(it.monthly_cost) + '/mo' : ''}<br/>
                   ${escHtml(wkLabel)}: <b>${it.to_work_min != null ? it.to_work_min + 'm' : 'Unknown'}</b> · Centre: <b>${it.to_centre_min != null ? it.to_centre_min + 'm' : 'Unknown'}</b><br/>
-                  <a href="./property.html?pid=${encodeURIComponent(it.pid)}" target="_blank" style="color:#60a5fa;font-weight:bold;">Open Property Page →</a>
+                  <a href="./property.html?pid=${encodeURIComponent(it.pid)}" target="_blank" rel="noopener noreferrer" style="color:#60a5fa;font-weight:bold;">Open Property Page →</a>
                 </div>
               `).addTo(MAP_LAYER);
           });
-          sideList.innerHTML = (bFlats.length > 250 ? `<div class="p-2 mb-1 rounded bg-amber-500/15 text-amber-200 text-[11px]">Showing top 250 of ${bFlats.length} flats on the map (sorted by score). Use the table for the full list.</div>` : '') + `<button onclick="filterTableByOutcodesOrBorough(null,'${escHtml(DRILL_BOROUGH)}')" class="w-full py-1.5 rounded bg-[var(--primary)] text-[var(--primary-foreground)] font-bold">Filter Explorer Table to ${escHtml(DRILL_BOROUGH)} (${bFlats.length}) →</button>`;
+          sideList.innerHTML = (bFlats.length > 250 ? `<div class="p-2 mb-1 rounded bg-amber-500/15 text-amber-200 text-[11px]">Showing top 250 of ${bFlats.length} flats on the map (sorted by score). Use the table for the full list.</div>` : '') + `<button onclick="filterTableByOutcodesOrBorough(null,decodeURIComponent('${encPid(DRILL_BOROUGH)}'))" class="w-full py-1.5 rounded bg-[var(--primary)] text-[var(--primary-foreground)] font-bold">Filter Explorer Table to ${escHtml(DRILL_BOROUGH)} (${bFlats.length}) →</button>`;
         }
       }
       renderPrefEditor();
@@ -2299,10 +2361,10 @@
                 ${s.excluded_by ? `<span style="color:#f87171">⛔ Excluded by ${escHtml(s.excluded_by)}</span><br/>` : ''}
                 ${(s.flex_by || []).length ? `<span style="color:#fbbf24">↔ Flex by ${escHtml(s.flex_by.join(', '))}</span><br/>` : ''}
                 <div style="display:flex;gap:4px;margin-top:6px;flex-wrap:wrap">
-                  <button onclick="postAreaAction('exclude','${oc}')" style="padding:3px 8px;background:#dc2626;color:#fff;border-radius:4px;font-weight:700">⛔ Exclude</button>
-                  <button onclick="postAreaAction('flex','${oc}')" style="padding:3px 8px;background:#f59e0b;color:#000;border-radius:4px;font-weight:700">↔ Flex</button>
-                  <button onclick="postAreaAction('clear','${oc}')" style="padding:3px 8px;background:#334155;color:#fff;border-radius:4px;font-weight:700">↺ Clear</button>
-                  <button onclick='filterTableByOutcodesOrBorough(["${oc}"], null)' style="padding:3px 8px;background:#3b82f6;color:#fff;border-radius:4px;font-weight:700">Table →</button>
+                  <button onclick="postAreaAction('exclude',decodeURIComponent('${encPid(oc)}'))" style="padding:3px 8px;background:#dc2626;color:#fff;border-radius:4px;font-weight:700">⛔ Exclude</button>
+                  <button onclick="postAreaAction('flex',decodeURIComponent('${encPid(oc)}'))" style="padding:3px 8px;background:#f59e0b;color:#000;border-radius:4px;font-weight:700">↔ Flex</button>
+                  <button onclick="postAreaAction('clear',decodeURIComponent('${encPid(oc)}'))" style="padding:3px 8px;background:#334155;color:#fff;border-radius:4px;font-weight:700">↺ Clear</button>
+                  <button onclick="filterTableByOutcodesOrBorough([decodeURIComponent('${encPid(oc)}')], null)" style="padding:3px 8px;background:#3b82f6;color:#fff;border-radius:4px;font-weight:700">Table →</button>
                 </div>
               </div>`).openPopup();
           });
@@ -2318,13 +2380,13 @@
       sideList.innerHTML = `
         <div class="p-2 rounded bg-[var(--background)] border border-[var(--border)]">
           <div class="font-bold mb-1">⛔ Excluded (${excl.length})</div>
-          <div class="font-mono text-[10px] leading-relaxed">${excl.sort().map(oc => `<button onclick="postAreaAction('clear','${oc}')" title="Click to un-exclude" class="px-1 mr-1 mb-1 rounded bg-rose-600/30 hover:bg-rose-600/60">${oc} ✕</button>`).join('') || '—'}</div>
+          <div class="font-mono text-[10px] leading-relaxed">${excl.sort().map(oc => `<button onclick="postAreaAction('clear',decodeURIComponent('${encPid(oc)}'))" title="Click to un-exclude" class="px-1 mr-1 mb-1 rounded bg-rose-600/30 hover:bg-rose-600/60">${escHtml(oc)} ✕</button>`).join('') || '—'}</div>
         </div>
         <div class="font-bold mt-2">Districts by visible flats</div>
         ${rows.filter(([, s]) => !s.excluded_by).slice(0, 60).map(([oc, s]) => `
-          <div onclick='filterTableByOutcodesOrBorough(["${oc}"], null)' class="p-1.5 rounded bg-[var(--background)] border border-[var(--border)] hover:border-[var(--primary)] cursor-pointer flex justify-between">
-            <span class="font-mono font-bold">${oc}${(s.flex_by || []).length ? ' ↔' : ''}</span>
-            <span class="font-mono text-[10px]">${s.visible} · £${s.median_monthly != null ? Math.round(s.median_monthly) : '—'} · ${s.work_min != null ? s.work_min + 'm' : '—'}</span>
+          <div onclick="filterTableByOutcodesOrBorough([decodeURIComponent('${encPid(oc)}')], null)" class="p-1.5 rounded bg-[var(--background)] border border-[var(--border)] hover:border-[var(--primary)] cursor-pointer flex justify-between">
+            <span class="font-mono font-bold">${escHtml(oc)}${(s.flex_by || []).length ? ' ↔' : ''}</span>
+            <span class="font-mono text-[10px]">${Number(s.visible || 0)} · £${s.median_monthly != null ? Math.round(s.median_monthly) : '—'} · ${s.work_min != null ? Number(s.work_min) + 'm' : '—'}</span>
           </div>`).join('')}`;
     }
 
@@ -2398,7 +2460,7 @@
         <div class="p-2 rounded bg-[var(--background)] border border-[var(--border)] flex items-center justify-between gap-2">
           <div class="truncate"><span class="font-semibold">${escHtml(pa.label)}</span> <span class="font-mono text-[10px] text-[var(--muted-foreground)]">${(pa.outcodes || []).join(',')}</span></div>
           <div class="flex items-center gap-1 shrink-0">
-            <button onclick="toggleAreaOverride('${escHtml(pa.id)}')" class="px-1.5 py-0.5 rounded text-[10px] ${ovs.has(pa.id) ? 'bg-amber-500/30 text-amber-300 border border-amber-500/50 font-bold' : 'border border-[var(--border)]'}">${ovs.has(pa.id) ? '✨ Override ON' : 'Override'}</button>
+            <button onclick="toggleAreaOverride(decodeURIComponent('${encPid(pa.id)}'))" class="px-1.5 py-0.5 rounded text-[10px] ${ovs.has(pa.id) ? 'bg-amber-500/30 text-amber-300 border border-amber-500/50 font-bold' : 'border border-[var(--border)]'}">${ovs.has(pa.id) ? '✨ Override ON' : 'Override'}</button>
             <button onclick="removePreferredArea(${idx})" class="px-1.5 py-0.5 rounded text-[10px] text-rose-400 border border-rose-500/30">✕</button>
           </div>
         </div>
@@ -2667,7 +2729,7 @@
       const allPhotos = cur.photos || [];
       if (allPhotos.length <= 2 && !cur._hydrated) {
         cur._hydrated = true;
-        fetch(API_BASE + '/api/property/' + cur.pid)
+        fetch(API_BASE + '/api/property/' + encodeURIComponent(cur.pid))
           .then(r => r.json())
           .then(d => {
             const mp = d?.property?.media?.photos || [];
@@ -2723,8 +2785,8 @@
         return `
           <div onclick="toggleGuiltyPhoto(${idx})" class="cursor-pointer select-none relative rounded-xl overflow-hidden border-2 ${borderCls} bg-black/40 flex flex-col transition">
             ${overlayBadge}
-            ${!p.image_base64 ? `<a href="${escHtml(imgSrc)}" target="_blank" onclick="event.stopPropagation()" title="Open full-size image in new tab" class="absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded bg-black/70 hover:bg-black text-white font-mono text-[10px]">🔍</a>` : ''}
-            <img src="${escHtml(imgSrc)}" class="w-full h-44 object-cover" loading="lazy" />
+            ${!p.image_base64 ? `<a href="${escHtml(safeUrl(imgSrc))}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()" title="Open full-size image in new tab" class="absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded bg-black/70 hover:bg-black text-white font-mono text-[10px]">🔍</a>` : ''}
+            <img src="${escHtml(safeUrl(imgSrc))}" class="w-full h-44 object-cover" loading="lazy" />
             <div class="px-1.5 py-1 bg-[var(--background)] space-y-1">
               <div class="flex items-center justify-between text-[10px] font-mono">
                 <span class="truncate max-w-[155px] font-semibold">#${idx + 1} ${escHtml(p.caption || '')}</span>
@@ -2778,8 +2840,8 @@
               <span>Math v3 Score: <strong class="text-sky-300">${cur.score.toFixed(1)}</strong></span>
               <span>LSOA Council: <strong class="${cur.lsoa_council_pct >= 30 ? 'text-rose-300' : 'text-emerald-300'}">${cur.lsoa_council_pct}%</strong></span>
               <span>Affluence: <strong>${cur.lsoa_affluence}</strong></span>
-              <a href="${escHtml(cur.street_view_url || '#')}" target="_blank" class="px-2 py-0.5 rounded bg-indigo-500/20 border border-indigo-400/50 text-indigo-200 font-bold hover:bg-indigo-500/35">📍 Google Street View ↗</a>
-              <a href="${escHtml(cur.url || (String(cur.pid).startsWith('stb_') ? ('https://www.sharetobuy.com/properties/' + String(cur.pid).slice(4) + '/') : ('https://www.rightmove.co.uk/properties/' + cur.pid)))}" target="_blank" class="underline text-[var(--muted-foreground)] hover:text-white">#${escHtml(cur.pid)} ${escHtml(cur.platform || (String(cur.pid).startsWith('stb_') ? 'Share to Buy' : 'Rightmove'))} ↗</a>
+              <a href="${escHtml(safeUrl(cur.street_view_url || '#'))}" target="_blank" rel="noopener noreferrer" class="px-2 py-0.5 rounded bg-indigo-500/20 border border-indigo-400/50 text-indigo-200 font-bold hover:bg-indigo-500/35">📍 Google Street View ↗</a>
+              <a href="${escHtml(safeUrl(cur.url || (String(cur.pid).startsWith('stb_') ? ('https://www.sharetobuy.com/properties/' + String(cur.pid).slice(4) + '/') : ('https://www.rightmove.co.uk/properties/' + cur.pid))))}" target="_blank" rel="noopener noreferrer" class="underline text-[var(--muted-foreground)] hover:text-white">#${escHtml(cur.pid)} ${escHtml(cur.platform || (String(cur.pid).startsWith('stb_') ? 'Share to Buy' : 'Rightmove'))} ↗</a>
             </div>
           </div>
           <div class="flex items-center gap-2 font-mono">
@@ -2860,7 +2922,11 @@
       const btn = document.getElementById('btn-vis-retrain');
       if (btn) btn.textContent = '⏳ Retraining All 4 Heads (<0.25s)…';
       try {
-        const r = await fetch(API_BASE + '/api/vision/retrain', { method: 'POST' });
+        const r = await fetch(API_BASE + '/api/vision/retrain', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: '{}',
+        });
         const d = await r.json();
         if (r.ok && d.ok) {
           VISION_PENDING_RETRAIN = 0;
