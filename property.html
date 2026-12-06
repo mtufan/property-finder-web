@@ -464,7 +464,7 @@
         <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 space-y-4">
           <div class="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] pb-2">
             <div>
-              <h2 class="text-sm font-bold">Mortgage &amp; Monthly Cost Breakdown (Active Rate: ${Number(mc.interest_rate_annual_pct)}% / ${Number(mc.mortgage_term_years)} yrs)</h2>
+              <h2 class="text-sm font-bold">${id.sale_mechanism === 'SHARED_OWNERSHIP' ? 'Your 25y Monthly Outflow &amp; HA 35y Affordability Stress Test' : 'Mortgage &amp; Monthly Cost Breakdown'} (Active Rate: ${Number(mc.interest_rate_annual_pct)}% / ${Number(mc.mortgage_term_years)} yrs)</h2>
               <p class="text-[var(--muted-foreground)]">Exact figures from SQLite evaluation + interactive What-If sliders to test different mortgage rates or deposits on this flat.</p>
             </div>
             ${mc.is_auction_guide_estimate ? `<span class="px-2.5 py-1 rounded bg-amber-500/20 text-amber-300 font-bold">⚠ Auction Guide Price — Actual Sale Price Likely Higher</span>` : ''}
@@ -475,7 +475,7 @@
             <div class="p-2.5 rounded bg-[var(--background)]"><div class="text-[10px] text-[var(--muted-foreground)]">Mortgage / mo</div><div class="text-sm font-bold">${fmtGbp(mc.monthly_mortgage_payment_gbp)}/mo</div></div>
             <div class="p-2.5 rounded bg-[var(--background)]"><div class="text-[10px] text-[var(--muted-foreground)]">SO Rent / mo</div><div class="text-sm font-bold">${fmtGbp(mc.monthly_so_rent_gbp)}/mo</div></div>
             <div class="p-2.5 rounded bg-[var(--background)]"><div class="text-[10px] text-[var(--muted-foreground)]">Service + GR / mo</div><div class="text-sm font-bold">${fmtGbp(mc.monthly_service_charge_and_ground_rent_gbp)}/mo</div></div>
-            <div class="p-2.5 rounded bg-[var(--primary)]/20 border border-[var(--primary)]"><div class="text-[10px] text-sky-300">Total Monthly Cash</div><div class="text-sm font-bold text-sky-300">${fmtGbp(mc.total_monthly_cash_outflow_gbp)}/mo</div></div>
+            <div class="p-2.5 rounded bg-[var(--primary)]/20 border border-[var(--primary)]"><div class="text-[10px] text-sky-300">${id.sale_mechanism === 'SHARED_OWNERSHIP' ? 'Your 25y Monthly Outflow' : 'Total Monthly Cash'}</div><div class="text-sm font-bold text-sky-300">${fmtGbp(mc.total_monthly_cash_outflow_gbp)}/mo</div></div>
             ${mc.scenario_b2_upfront_cash_gbp != null ? `<div class="p-2.5 rounded bg-[var(--background)]"><div class="text-[10px] text-[var(--muted-foreground)]">Upfront Cash (incl SDLT)</div><div class="text-sm font-bold">${fmtGbp(mc.scenario_b2_upfront_cash_gbp)}</div></div>` : ''}
           </div>
 

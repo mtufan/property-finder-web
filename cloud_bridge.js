@@ -350,16 +350,7 @@
     if (isAdmin) {
       document.getElementById('pf-btn-agent-cmd').onclick = openAgentCommandModal;
     }
-    document.getElementById('pf-btn-change-pw').onclick = async () => {
-      const np = window.prompt('Enter your new password (min 8 characters):');
-      if (!np || np.trim().length < 8) {
-        if (np !== null) showToast('Password must be at least 8 characters.', 'error');
-        return;
-      }
-      const { error } = await getClient().auth.updateUser({ password: np.trim() });
-      if (error) showToast('Password update failed: ' + error.message, 'error');
-      else showToast('✓ Password updated successfully.');
-    };
+    document.getElementById('pf-btn-change-pw').onclick = openChangePasswordModal;
     document.getElementById('pf-btn-refresh-cloud').onclick = async () => {
       await clearAllCaches();
       window.location.reload();
@@ -368,6 +359,71 @@
       await clearAllCaches();
       await getClient().auth.signOut();
       window.location.reload();
+    };
+  }
+
+  function openChangePasswordModal() {
+    let modal = document.getElementById('pf-change-pw-modal');
+    if (!modal) {
+      modal = document.createElement('div');
+      modal.id = 'pf-change-pw-modal';
+      modal.className = 'fixed inset-0 z-[9998] bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4';
+      document.body.appendChild(modal);
+    }
+    modal.innerHTML = `
+      <div class="w-full max-w-sm rounded-2xl bg-slate-900 border border-slate-700 p-5 shadow-2xl space-y-4">
+        <div class="flex items-center justify-between">
+          <h3 class="text-sm font-bold text-slate-100">🔑 Change Password</h3>
+          <button id="pf-pw-close" class="text-xs px-2 py-1 rounded bg-slate-800 text-slate-300 hover:bg-slate-700">✕</button>
+        </div>
+        <form id="pf-change-pw-form" class="space-y-3">
+          <div>
+            <label class="block text-[11px] font-semibold text-slate-300 mb-1" for="pf-pw-new">New Password (min 8 chars)</label>
+            <input id="pf-pw-new" type="password" autocomplete="new-password" minlength="8" required class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-slate-100 text-xs" />
+          </div>
+          <div>
+            <label class="block text-[11px] font-semibold text-slate-300 mb-1" for="pf-pw-confirm">Confirm New Password</label>
+            <input id="pf-pw-confirm" type="password" autocomplete="new-password" minlength="8" required class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-slate-100 text-xs" />
+          </div>
+          <div id="pf-pw-err" class="text-[11px] text-rose-400 hidden"></div>
+          <div class="flex justify-end gap-2 pt-1">
+            <button type="button" id="pf-pw-cancel" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold">Cancel</button>
+            <button type="submit" id="pf-pw-submit" class="px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold">Update Password</button>
+          </div>
+        </form>
+      </div>
+    `;
+    modal.style.display = 'flex';
+    document.getElementById('pf-pw-close').onclick = () => modal.remove();
+    document.getElementById('pf-pw-cancel').onclick = () => modal.remove();
+    document.getElementById('pf-change-pw-form').onsubmit = async (ev) => {
+      ev.preventDefault();
+      const np = document.getElementById('pf-pw-new').value;
+      const cf = document.getElementById('pf-pw-confirm').value;
+      const errEl = document.getElementById('pf-pw-err');
+      if (!np || np.trim().length < 8) {
+        errEl.textContent = 'Password must be at least 8 characters.';
+        errEl.classList.remove('hidden');
+        return;
+      }
+      if (np !== cf) {
+        errEl.textContent = 'Passwords do not match.';
+        errEl.classList.remove('hidden');
+        return;
+      }
+      const btn = document.getElementById('pf-pw-submit');
+      btn.disabled = true;
+      btn.textContent = 'Updating…';
+      const { error } = await getClient().auth.updateUser({ password: np.trim() });
+      if (error) {
+        errEl.textContent = error.message || 'Password update failed.';
+        errEl.classList.remove('hidden');
+        btn.disabled = false;
+        btn.textContent = 'Update Password';
+        return;
+      }
+      modal.remove();
+      showToast('✓ Password updated successfully.');
     };
   }
 
