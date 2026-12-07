@@ -250,7 +250,7 @@
 
   function applyGuestDomRestrictions() {
     if (currentUserRole === 'admin') return;
-    const hideIds = ['panel-hard-financial', 'map-rules-editor', 'tab-btn-vision', 'btn-alerts-inbox'];
+    const hideIds = ['panel-hard-financial', 'map-rules-editor', 'tab-btn-vision', 'btn-alerts-inbox', 'tab-btn-notifications', 'panel-notifications'];
     hideIds.forEach((id) => {
       const el = document.getElementById(id);
       if (el) el.classList.add('hidden');
@@ -1129,6 +1129,15 @@
         const rows = Array.isArray(data) ? data : [];
         const unread = rows.filter((r) => !r.is_read).length;
         return jsonResponse({ ok: true, unread_count: unread, alerts: rows });
+      }
+      if (path.startsWith('/api/jobs/status') && method === 'GET') {
+        await ensureUser();
+        if (currentUserRole !== 'admin') {
+          return jsonResponse({ ok: true, jobs: [], recent_runs: [] });
+        }
+        const adm = await loadAdminOverlaysIfAdmin();
+        const js = (adm.overlay && adm.overlay.job_status) || { jobs: [], recent_runs: [] };
+        return jsonResponse({ ok: true, ...js });
       }
       if (path.startsWith('/api/enquiries') && method === 'GET') {
         const live = await loadLiveMaps();

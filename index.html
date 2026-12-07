@@ -47,7 +47,7 @@
         <p class="text-xs text-[var(--muted-foreground)]">Hard-filtered flats stay cached in SQLite (change caps anytime without re-scraping Rightmove), and are strictly excluded before rendering this list.</p>
       </div>
       <div class="flex flex-wrap items-center gap-2 text-xs">
-        <button id="btn-alerts-inbox" onclick="openAlertsModal()" title="Low-Rent SO & Job Alerts Inbox" class="px-2.5 py-1.5 rounded-lg border border-amber-500/40 bg-amber-500/10 hover:bg-amber-500/20 text-amber-200 font-semibold inline-flex items-center gap-1.5">
+        <button id="btn-alerts-inbox" onclick="switchTab('notifications')" title="Open Notifications &amp; Automations Page" class="px-2.5 py-1.5 rounded-lg border border-amber-500/40 bg-amber-500/10 hover:bg-amber-500/20 text-amber-200 font-semibold inline-flex items-center gap-1.5">
           <span>🔔</span>
           <span id="alerts-unread-badge" class="px-1.5 py-0.5 rounded-full text-[10px] font-mono font-bold bg-slate-800 text-slate-300">0</span>
         </button>
@@ -57,6 +57,7 @@
         <button id="tab-btn-map" onclick="switchTab('map')" class="px-3 py-1.5 rounded-lg font-semibold border border-[var(--border)] bg-[var(--background)]">3. 🗺 London Map</button>
         <button id="tab-btn-enquiries" onclick="switchTab('enquiries')" class="px-3 py-1.5 rounded-lg font-semibold border border-[var(--border)] bg-[var(--background)]">4. ✉ Enquiries &amp; Notes (<span id="enq-tab-count">0</span>)</button>
         <button id="tab-btn-hard" onclick="switchTab('hard')" class="px-3 py-1.5 rounded-lg font-semibold border border-[var(--border)] bg-[var(--background)]">5. Hard Filters &amp; Vault (<span id="hf-tab-hidden">0</span> hidden)</button>
+        <button id="tab-btn-notifications" onclick="switchTab('notifications')" class="px-3 py-1.5 rounded-lg font-semibold border border-amber-500/40 bg-[var(--background)] text-amber-200">6. 🔔 Notifications &amp; Jobs (<span id="notif-tab-unread">0</span>)</button>
       </div>
     </div>
 
@@ -517,6 +518,40 @@
       </div>
     </div>
 
+    <!-- TAB 6: NOTIFICATIONS & SCHEDULED AUTOMATIONS -->
+    <div id="panel-notifications" class="hidden space-y-4">
+      <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 class="text-sm font-bold">⚙️ 5 Scheduled Automations &amp; Health</h2>
+            <p class="text-xs text-[var(--muted-foreground)]">Live status from <code>job_runs</code> &amp; <code>data/logs/jobs/</code> (Antigravity scheduled sidecars run when enabled on your Mac).</p>
+          </div>
+          <button onclick="refreshNotificationsTab()" class="px-3 py-1.5 rounded-lg bg-[var(--secondary)] border border-[var(--border)] text-xs font-semibold">↻ Refresh</button>
+        </div>
+        <div id="notif-jobs-cards" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-2.5 text-xs"></div>
+      </div>
+
+      <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 class="text-sm font-bold">🔔 Low-Rent SO (&lt; 2.0%) &amp; Job Warning Inbox</h2>
+            <p class="text-xs text-[var(--muted-foreground)]">New &lt; 2.0% Shared Ownership arrivals, price drops (≥ £5k / 3%), tier upgrades, and PARTIAL/FAILED job warnings.</p>
+          </div>
+          <button onclick="markAllAlertsRead()" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold">Mark All Read</button>
+        </div>
+        <div id="notif-alerts-pills" class="flex flex-wrap gap-1.5"></div>
+        <div id="notif-alerts-list" class="space-y-2"></div>
+      </div>
+
+      <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 space-y-3">
+        <div>
+          <h2 class="text-sm font-bold">📋 Recent Automation Run Reports</h2>
+          <p class="text-xs text-[var(--muted-foreground)]">Latest 30 runs from <code>job_runs</code> with step-by-step outcomes.</p>
+        </div>
+        <div id="notif-runs-table" class="overflow-x-auto text-xs"></div>
+      </div>
+    </div>
+
     <!-- TAB 2: ENQUIRIES & NOTES CRM -->
     <div id="panel-enquiries" class="hidden space-y-3">
       <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-3 space-y-2.5 text-xs">
@@ -666,7 +701,7 @@
     let sortDir = -1;
 
     function switchTab(tab) {
-      const tabs = ['explorer', 'vision', 'map', 'enquiries', 'hard'];
+      const tabs = ['explorer', 'vision', 'map', 'enquiries', 'hard', 'notifications'];
       tabs.forEach(t => {
         const active = (t === tab);
         document.getElementById('panel-' + t)?.classList.toggle('hidden', !active);
@@ -682,6 +717,7 @@
       if (tab === 'enquiries') renderEnquiriesTab();
       if (tab === 'map') initAndRenderMap();
       if (tab === 'vision') loadVisionBatch();
+      if (tab === 'notifications') refreshNotificationsTab();
     }
 
     function fmtTs(iso) {
@@ -3008,14 +3044,18 @@
     let ALERTS_CACHE = [];
     let ALERTS_UNREAD = 0;
     let ALERTS_FILTER = 'ALL';
+    let JOBS_STATUS_CACHE = { jobs: [], recent_runs: [] };
 
     function updateAlertsBadge() {
       const badge = document.getElementById('alerts-unread-badge');
-      if (!badge) return;
-      badge.textContent = String(ALERTS_UNREAD);
-      badge.className = ALERTS_UNREAD > 0
-        ? 'px-1.5 py-0.5 rounded-full text-[10px] font-mono font-bold bg-rose-600 text-white'
-        : 'px-1.5 py-0.5 rounded-full text-[10px] font-mono font-bold bg-slate-800 text-slate-300';
+      if (badge) {
+        badge.textContent = String(ALERTS_UNREAD);
+        badge.className = ALERTS_UNREAD > 0
+          ? 'px-1.5 py-0.5 rounded-full text-[10px] font-mono font-bold bg-rose-600 text-white'
+          : 'px-1.5 py-0.5 rounded-full text-[10px] font-mono font-bold bg-slate-800 text-slate-300';
+      }
+      const tabCount = document.getElementById('notif-tab-unread');
+      if (tabCount) tabCount.textContent = String(ALERTS_UNREAD);
     }
 
     async function loadAlertsInbox() {
@@ -3026,11 +3066,31 @@
         ALERTS_CACHE = Array.isArray(data.alerts) ? data.alerts : [];
         ALERTS_UNREAD = Number(data.unread_count || 0);
         updateAlertsBadge();
+        renderAlertsPanelList();
       } catch (_) {}
+    }
+
+    async function loadJobsStatus() {
+      try {
+        const res = await fetch(API_BASE + '/api/jobs/status');
+        if (!res.ok) return;
+        const data = await res.json();
+        JOBS_STATUS_CACHE = {
+          automation_enabled: data.automation_enabled,
+          jobs: Array.isArray(data.jobs) ? data.jobs : [],
+          recent_runs: Array.isArray(data.recent_runs) ? data.recent_runs : [],
+        };
+        renderJobsStatusSection();
+      } catch (_) {}
+    }
+
+    async function refreshNotificationsTab() {
+      await Promise.all([loadJobsStatus(), loadAlertsInbox()]);
     }
 
     function setAlertsFilter(f) {
       ALERTS_FILTER = f;
+      renderAlertsPanelList();
       renderAlertsModalBody();
     }
 
@@ -3046,6 +3106,7 @@
           ALERTS_CACHE = ALERTS_CACHE.map((a) => (String(a.id) === String(id) ? { ...a, is_read: true } : a));
           ALERTS_UNREAD = Number(data.unread_count ?? ALERTS_CACHE.filter((a) => !a.is_read).length);
           updateAlertsBadge();
+          renderAlertsPanelList();
           renderAlertsModalBody();
         }
       } catch (_) {}
@@ -3062,38 +3123,17 @@
           ALERTS_CACHE = ALERTS_CACHE.map((a) => ({ ...a, is_read: true }));
           ALERTS_UNREAD = 0;
           updateAlertsBadge();
+          renderAlertsPanelList();
           renderAlertsModalBody();
         }
       } catch (_) {}
     }
 
-    function renderAlertsModalBody() {
-      const container = document.getElementById('pf-alerts-modal-list');
-      if (!container) return;
-      const pills = [
-        ['ALL', 'All'],
-        ['TIER_1_SUPER_STEAL', '🔥 ≤ 1.2%'],
-        ['TIER_2_STRONG', '⭐ ≤ 1.6%'],
-        ['TIER_3_LOW_RENT', '⚡ < 2.0%'],
-        ['JOB_WARNING', '⚠️ Jobs'],
-      ];
-      const pillsEl = document.getElementById('pf-alerts-filter-pills');
-      if (pillsEl) {
-        pillsEl.innerHTML = pills.map(([k, lbl]) => {
-          const act = ALERTS_FILTER === k;
-          return `<button onclick="setAlertsFilter('${k}')" class="px-2.5 py-1 rounded-full text-[11px] font-semibold border ${act ? 'bg-amber-500/25 border-amber-400 text-amber-200' : 'bg-slate-800 border-slate-700 text-slate-300'}">${escHtml(lbl)}</button>`;
-        }).join('');
-      }
-      const filtered = ALERTS_CACHE.filter((a) => {
-        if (ALERTS_FILTER === 'ALL') return true;
-        if (ALERTS_FILTER === 'JOB_WARNING') return a.alert_type === 'JOB_WARNING';
-        return a.severity === ALERTS_FILTER;
-      });
+    function _renderAlertCardsHtml(filtered) {
       if (!filtered.length) {
-        container.innerHTML = '<div class="text-xs text-slate-400 py-8 text-center">No alerts in this view yet. New &lt; 2.0% Shared Ownership arrivals &amp; price drops will appear here after scheduled scans.</div>';
-        return;
+        return '<div class="text-xs text-slate-400 py-6 text-center">No alerts in this view yet. New &lt; 2.0% Shared Ownership arrivals, price drops, and job warnings will appear here.</div>';
       }
-      container.innerHTML = filtered.map((a) => {
+      return filtered.map((a) => {
         const unreadCls = a.is_read ? 'opacity-70 border-slate-800 bg-slate-950/60' : 'border-amber-500/40 bg-slate-950';
         const openBtn = a.pid
           ? `<a href="property.html?pid=${encPid(a.pid)}" class="px-2 py-1 rounded bg-sky-600 hover:bg-sky-500 text-white text-[11px] font-semibold">Open Flat →</a>`
@@ -3112,6 +3152,115 @@
           </div>
         `;
       }).join('');
+    }
+
+    function _getAlertsFilterPillsHtml() {
+      const pills = [
+        ['ALL', 'All'],
+        ['TIER_1_SUPER_STEAL', '🔥 ≤ 1.2%'],
+        ['TIER_2_STRONG', '⭐ ≤ 1.6%'],
+        ['TIER_3_LOW_RENT', '⚡ < 2.0%'],
+        ['JOB_WARNING', '⚠️ Jobs'],
+      ];
+      return pills.map(([k, lbl]) => {
+        const act = ALERTS_FILTER === k;
+        return `<button onclick="setAlertsFilter('${k}')" class="px-2.5 py-1 rounded-full text-[11px] font-semibold border ${act ? 'bg-amber-500/25 border-amber-400 text-amber-200' : 'bg-slate-800 border-slate-700 text-slate-300'}">${escHtml(lbl)}</button>`;
+      }).join('');
+    }
+
+    function _getFilteredAlerts() {
+      return ALERTS_CACHE.filter((a) => {
+        if (ALERTS_FILTER === 'ALL') return true;
+        if (ALERTS_FILTER === 'JOB_WARNING') return a.alert_type === 'JOB_WARNING';
+        return a.severity === ALERTS_FILTER;
+      });
+    }
+
+    function renderAlertsPanelList() {
+      const pillsEl = document.getElementById('notif-alerts-pills');
+      const listEl = document.getElementById('notif-alerts-list');
+      if (pillsEl) pillsEl.innerHTML = _getAlertsFilterPillsHtml();
+      if (listEl) listEl.innerHTML = _renderAlertCardsHtml(_getFilteredAlerts());
+    }
+
+    function _jobHealthBadgeClass(h) {
+      if (h === 'OK') return 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40';
+      if (h === 'PARTIAL' || h === 'OVERDUE') return 'bg-amber-500/20 text-amber-300 border-amber-500/40';
+      if (h === 'FAILED') return 'bg-rose-500/20 text-rose-300 border-rose-500/40';
+      return 'bg-slate-800 text-slate-300 border-slate-700';
+    }
+
+    function renderJobsStatusSection() {
+      const cardsEl = document.getElementById('notif-jobs-cards');
+      const tableEl = document.getElementById('notif-runs-table');
+      const jobs = JOBS_STATUS_CACHE.jobs || [];
+      const runs = JOBS_STATUS_CACHE.recent_runs || [];
+      if (cardsEl) {
+        if (!jobs.length) {
+          cardsEl.innerHTML = '<div class="col-span-full text-slate-400 py-4 text-center">No job status data loaded yet. Run <code>sync-cloud</code> or refresh locally.</div>';
+        } else {
+          cardsEl.innerHTML = jobs.map((j) => {
+            const lr = j.last_run;
+            const lastStr = lr ? `${fmtTs(lr.started_at)} (${lr.age_hours ?? '?'}h ago · ${lr.duration_sec ?? '?'}s)` : 'Never ran in job_runs';
+            const stepsHtml = lr && Array.isArray(lr.steps)
+              ? lr.steps.slice(0, 6).map((s) => `<span class="px-1.5 py-0.5 rounded bg-slate-900 border border-slate-800 text-[10px] font-mono">${escHtml(s.summary || s.step)}</span>`).join('')
+              : '';
+            return `
+              <div class="p-3 rounded-xl border border-[var(--border)] bg-slate-950/70 space-y-2 flex flex-col justify-between">
+                <div class="space-y-1">
+                  <div class="flex items-center justify-between gap-1.5">
+                    <span class="font-mono font-bold text-[11px] truncate">${escHtml(j.job_id)}</span>
+                    <span class="px-1.5 py-0.5 rounded border text-[10px] font-bold ${_jobHealthBadgeClass(j.health)}">${escHtml(j.health)}</span>
+                  </div>
+                  <div class="text-[11px] text-sky-300 font-mono">⏰ ${escHtml(j.schedule)}</div>
+                  <div class="text-[11px] text-slate-400">Last: ${escHtml(lastStr)}</div>
+                </div>
+                ${stepsHtml ? `<div class="flex flex-wrap gap-1 pt-1">${stepsHtml}</div>` : ''}
+              </div>
+            `;
+          }).join('');
+        }
+      }
+      if (tableEl) {
+        if (!runs.length) {
+          tableEl.innerHTML = '<div class="text-slate-400 py-4 text-center">No runs logged in <code>job_runs</code> yet.</div>';
+        } else {
+          const rowsHtml = runs.map((r) => {
+            const stepSummary = (r.steps || []).map((s) => s.summary || s.step).join(' · ');
+            return `
+              <tr class="border-b border-slate-800/80 hover:bg-slate-900/50">
+                <td class="py-2 px-2 font-mono whitespace-nowrap">${escHtml(fmtTs(r.started_at))}</td>
+                <td class="py-2 px-2 font-mono font-bold whitespace-nowrap">${escHtml(r.job_id)}</td>
+                <td class="py-2 px-2 whitespace-nowrap"><span class="px-1.5 py-0.5 rounded border text-[10px] font-bold ${_jobHealthBadgeClass(r.status)}">${escHtml(r.status)}</span></td>
+                <td class="py-2 px-2 font-mono">${escHtml(String(r.duration_sec ?? '—'))}s</td>
+                <td class="py-2 px-2 text-slate-300">${escHtml(stepSummary || r.error_text || '—')}</td>
+              </tr>
+            `;
+          }).join('');
+          tableEl.innerHTML = `
+            <table class="w-full text-left border-collapse">
+              <thead>
+                <tr class="border-b border-slate-700 text-slate-400 font-mono text-[11px]">
+                  <th class="py-2 px-2">Started (UTC)</th>
+                  <th class="py-2 px-2">Job</th>
+                  <th class="py-2 px-2">Status</th>
+                  <th class="py-2 px-2">Duration</th>
+                  <th class="py-2 px-2">Steps &amp; Report</th>
+                </tr>
+              </thead>
+              <tbody>${rowsHtml}</tbody>
+            </table>
+          `;
+        }
+      }
+    }
+
+    function renderAlertsModalBody() {
+      const container = document.getElementById('pf-alerts-modal-list');
+      if (!container) return;
+      const pillsEl = document.getElementById('pf-alerts-filter-pills');
+      if (pillsEl) pillsEl.innerHTML = _getAlertsFilterPillsHtml();
+      container.innerHTML = _renderAlertCardsHtml(_getFilteredAlerts());
     }
 
     async function openAlertsModal() {
