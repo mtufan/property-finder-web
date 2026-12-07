@@ -472,7 +472,7 @@
           <button id="pf-qscan-stb" class="px-2.5 py-1 rounded bg-emerald-500/20 border border-emerald-500/40 text-emerald-200 font-semibold">⚡ Queue Share to Buy Scan</button>
         </div>
         <p class="text-[11px] text-slate-400">Structured scans &amp; Area/Owner rule edits run automatically on next <code>CLOUD_QUEUE_SYNC</code> / <code>sync-cloud</code>.</p>
-        <textarea id="pf-agent-cmd-input" rows="2" placeholder="Optional manual note/request for your Mac CLI (`agent-commands list`)…" class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs text-slate-100"></textarea>
+        <textarea id="pf-agent-cmd-input" rows="2" placeholder="Optional manual note/request for your Mac CLI (agent-commands list)…" class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs text-slate-100"></textarea>
         <div class="flex justify-end gap-2">
           <button id="pf-agent-cmd-close" class="px-3 py-1.5 rounded-lg bg-slate-800 text-xs">Close</button>
           <button id="pf-agent-cmd-send" class="px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold">Queue Note</button>
