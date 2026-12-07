@@ -250,7 +250,7 @@
 
   function applyGuestDomRestrictions() {
     if (currentUserRole === 'admin') return;
-    const hideIds = ['panel-hard-financial', 'map-rules-editor', 'tab-btn-vision'];
+    const hideIds = ['panel-hard-financial', 'map-rules-editor', 'tab-btn-vision', 'btn-alerts-inbox'];
     hideIds.forEach((id) => {
       const el = document.getElementById(id);
       if (el) el.classList.add('hidden');
@@ -1111,6 +1111,25 @@
       if (path.startsWith('/api/config') && method === 'GET') {
         return await handleGetConfig();
       }
+      if (path.startsWith('/api/alerts') && method === 'GET') {
+        const user = await ensureUser();
+        if (currentUserRole !== 'admin') {
+          return jsonResponse({ ok: true, unread_count: 0, alerts: [] });
+        }
+        const { data, error } = await getClient()
+          .from('pf_web_alerts')
+          .select('*')
+          .eq('owner_user_id', user.id)
+          .order('is_read', { ascending: true })
+          .order('created_at', { ascending: false })
+          .limit(100);
+        if (error) {
+          return jsonResponse({ ok: true, unread_count: 0, alerts: [], warning: error.message });
+        }
+        const rows = Array.isArray(data) ? data : [];
+        const unread = rows.filter((r) => !r.is_read).length;
+        return jsonResponse({ ok: true, unread_count: unread, alerts: rows });
+      }
       if (path.startsWith('/api/enquiries') && method === 'GET') {
         const live = await loadLiveMaps();
         const enquiries = {};
@@ -1125,6 +1144,33 @@
       }
 
       const body = init && init.body ? JSON.parse(String(init.body)) : {};
+      if (path.startsWith('/api/alerts/read') && method === 'POST') {
+        const user = await ensureUser();
+        if (currentUserRole !== 'admin') {
+          return jsonResponse({ ok: false, error: 'Admin role required' }, 403);
+        }
+        const now = new Date().toISOString();
+        const sb = getClient();
+        if (body.mark_all) {
+          await sb
+            .from('pf_web_alerts')
+            .update({ is_read: true, read_at: now, updated_at: now })
+            .eq('owner_user_id', user.id)
+            .eq('is_read', false);
+        } else if (body.id) {
+          await sb
+            .from('pf_web_alerts')
+            .update({ is_read: true, read_at: now, updated_at: now })
+            .eq('owner_user_id', user.id)
+            .eq('id', String(body.id));
+        }
+        const { count } = await sb
+          .from('pf_web_alerts')
+          .select('id', { count: 'exact', head: true })
+          .eq('owner_user_id', user.id)
+          .eq('is_read', false);
+        return jsonResponse({ ok: true, unread_count: Number(count || 0) });
+      }
       if (path.startsWith('/api/decision') && method === 'POST') {
         return await handlePostDecision(body);
       }
