@@ -1303,6 +1303,8 @@
       const mio = document.getElementById('f-min-inc-only'); if (mio) mio.checked = false;
       const hlrb = document.getElementById('f-hide-low-rent-bypass'); if (hlrb) hlrb.checked = false;
       MULTI_COLS.forEach(c => { selectedSets[c].clear(); excludeModes[c] = false; });
+      ACTIVE_SAVED_SEARCH_ID = null;
+      renderSavedSearchesBar();
       updateMultiBtnLabels();
       closePopover();
       render();
@@ -1618,6 +1620,7 @@
           const loc = localDecisions[it.pid];
           const removed = isRem(it);
           const detailUrl = './property.html?pid=' + encodeURIComponent(it.pid);
+          const portalHref = escHtml(safeUrl(it.url));
           const gRank = globalRankByPid.get(it.pid) ?? (i + 1);
           const effLabel = it.enquiry && !removed ? it.enquiry.stage_short : (loc ? (loc.action === 'FAVOURITE' ? '★ Favourite' : (loc.action === 'REJECTED' ? '✕ Removed' : 'Active')) : it.status_label);
           const effNote = (it.notes && it.notes.length) ? it.notes[0].note_body.slice(0, 75) : (loc?.reason || it.status_note || '');
@@ -1626,17 +1629,18 @@
             : `<div class="w-24 h-20 shrink-0 rounded-lg border border-[var(--border)] flex items-center justify-center text-xs text-[var(--muted-foreground)]">—</div>`;
           const workBadge = it.to_work_min != null ? `<span class="px-1.5 py-0.5 rounded font-mono font-bold text-white" style="background:${commuteShade(it.to_work_min,'work')}">${Number(it.to_work_min)}m FR</span>` : '';
           const walkTxt = it.nearest_station ? `${escHtml(it.nearest_station.replace(' Underground Station','').replace(' Rail Station',''))}${it.walk_min != null ? ' · ' + Number(it.walk_min) + 'm' : ''}` : '';
+          const alsoOnHtml = (it.also_on || []).map(a => ` <a href="${escHtml(safeUrl(a.url))}" target="_blank" rel="noopener noreferrer" title="Same physical flat also listed on ${escHtml(a.portal)} (#${escHtml(a.pid)})" class="px-1 py-0.5 rounded bg-teal-500/20 hover:bg-teal-500/35 text-teal-300 border border-teal-500/40 font-mono text-[9px] font-bold">🔗+${escHtml(a.portal)}</a>`).join('');
           return `
             <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-3 space-y-2 ${removed ? 'opacity-60' : ''}">
               <div class="flex gap-2.5">
                 ${thumb}
                 <div class="min-w-0 flex-1 space-y-1">
                   <div class="flex items-center justify-between gap-1">
-                    <span class="px-1.5 py-0.5 rounded bg-[var(--secondary)] font-mono font-bold text-[11px]">#${gRank} · ${it.score != null ? Number(it.score).toFixed(1) : '—'}</span>
+                    <a href="${detailUrl}" class="px-1.5 py-0.5 rounded bg-[var(--secondary)] hover:bg-[var(--primary)] font-mono font-bold text-[11px]">#${gRank} · ${it.score != null ? Number(it.score).toFixed(1) : '—'}</a>
                     <span class="px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-300 font-mono text-[10px]">${escHtml(it.mechanism)} · ${escHtml(it.beds_type)}</span>
                   </div>
-                  <a href="${detailUrl}" class="block font-bold text-xs leading-snug text-white hover:underline">${escHtml(it.address)}</a>
-                  <div class="text-[11px] font-mono text-[var(--muted-foreground)]">${escHtml(it.postcode)} · ${escHtml(it.area)} · ${escHtml(it.platform)}</div>
+                  <a href="${portalHref}" target="_blank" rel="noopener noreferrer" class="block font-bold text-xs leading-snug text-white hover:underline">${escHtml(it.address)} ↗</a>
+                  <div class="text-[11px] font-mono text-[var(--muted-foreground)]">${escHtml(it.postcode)} · ${escHtml(it.area)} · <a href="${portalHref}" target="_blank" rel="noopener noreferrer" class="underline text-sky-400 hover:text-sky-300 font-semibold">${escHtml(it.platform || 'Portal')} ↗</a>${alsoOnHtml}</div>
                 </div>
               </div>
               <div class="flex flex-wrap items-center gap-2 text-[11px] font-mono">
@@ -1665,6 +1669,7 @@
           `;
         }).join('');
       }
+      saveSessionSoftFilters();
     }
 
     function openActionModal(pid, action) {
@@ -1865,9 +1870,21 @@
     });
 
     const DEFAULT_SOFT_KEY = 'pf_v25_default_soft_filters';
+    const SESSION_SOFT_KEY = 'pf_v216_session_soft_filters';
     const SAVED_SEARCHES_KEY = 'pf_v212_saved_searches';
     let SAVED_SEARCHES = [];
     let ACTIVE_SAVED_SEARCH_ID = null;
+    let _softFiltersHydrated = false;
+
+    function saveSessionSoftFilters() {
+      if (!_softFiltersHydrated) return;
+      try {
+        const state = captureCurrentSoftFilterState();
+        state.activeSavedSearchId = ACTIVE_SAVED_SEARCH_ID || null;
+        state.currentPage = currentPage || 1;
+        sessionStorage.setItem(SESSION_SOFT_KEY, JSON.stringify(state));
+      } catch (_) {}
+    }
 
     function captureCurrentSoftFilterState() {
       return {
@@ -2057,10 +2074,26 @@
 
     function loadDefaultSoftFilters() {
       loadSavedSearches();
+      let sessionState = null;
+      try { sessionState = JSON.parse(sessionStorage.getItem(SESSION_SOFT_KEY) || 'null'); } catch (_) {}
+      if (sessionState && typeof sessionState === 'object') {
+        applySoftFilterState(sessionState);
+        if (sessionState.activeSavedSearchId) {
+          ACTIVE_SAVED_SEARCH_ID = sessionState.activeSavedSearchId;
+          renderSavedSearchesBar();
+        }
+        if (Number(sessionState.currentPage) > 1) {
+          currentPage = Number(sessionState.currentPage);
+        }
+        _softFiltersHydrated = true;
+        return;
+      }
       let state = null;
       try { state = JSON.parse(localStorage.getItem(DEFAULT_SOFT_KEY) || 'null'); } catch (_) {}
-      if (!state) return;
-      applySoftFilterState(state);
+      if (state) {
+        applySoftFilterState(state);
+      }
+      _softFiltersHydrated = true;
     }
 
     async function loadControlCenterData() {

@@ -137,6 +137,7 @@
     catalogManifestPromise = null;
     adminManifestPromise = null;
     memJsonCache.clear();
+    try { sessionStorage.removeItem('pf_v216_session_soft_filters'); } catch (_) {}
     await idbClear();
   }
 

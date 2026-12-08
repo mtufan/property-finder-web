@@ -284,7 +284,7 @@
         <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
           <div class="space-y-1">
             <div class="flex flex-wrap items-center gap-2">
-              <a href="./" class="px-2.5 py-1 rounded bg-[var(--secondary)] hover:bg-[var(--primary)] font-semibold">← Back to Listing Table</a>
+              <a href="./" onclick="if (document.referrer && document.referrer.startsWith(window.location.origin) && window.history.length > 1) { event.preventDefault(); window.history.back(); }" class="px-2.5 py-1 rounded bg-[var(--secondary)] hover:bg-[var(--primary)] font-semibold">← Back to Listing Table</a>
               <span class="px-2.5 py-0.5 rounded-full font-mono bg-[var(--primary)] text-[var(--primary-foreground)] font-bold">${escHtml(id.tier)} • ${escHtml(id.mechanism)}</span>
               <span class="font-mono text-[var(--muted-foreground)]">${escHtml(id.platform)} #${escHtml(id.pid)}</span>
               ${decBadge}
