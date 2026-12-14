@@ -251,7 +251,7 @@
 
   function applyGuestDomRestrictions() {
     if (currentUserRole === 'admin') return;
-    const hideIds = ['panel-hard-financial', 'map-rules-editor', 'tab-btn-vision', 'btn-alerts-inbox', 'tab-btn-notifications', 'panel-notifications'];
+    const hideIds = ['panel-hard-financial', 'panel-hard-diagnostics', 'map-rules-editor', 'btn-map-edit-prefs', 'map-pref-editor', 'tab-btn-vision', 'panel-vision', 'btn-alerts-inbox', 'tab-btn-notifications', 'panel-notifications'];
     hideIds.forEach((id) => {
       const el = document.getElementById(id);
       if (el) el.classList.add('hidden');
@@ -609,6 +609,48 @@
     return { overlay, configFull };
   }
 
+  const CATALOG_WIRE_DEFAULTS = {
+    min_income_req_gbp: null, max_income_cap_gbp: null, min_income_adj_pts: 0.0,
+    max_income_adj_pts: 0.0, income_adj_pts: 0.0, max_cap_tier: null,
+    agency_name: '', lsoa_affluence: null, vision_prob: null, vision_netting_prob: null,
+    vision_cond_prob: null, vision_sunken_prob: null, vision_kitchen_prob: null,
+    vision_roof_prob: null, vision_windowless_prob: null, vision_badges: [],
+    vision_soft_penalty_pts: 0.0, has_sloped_roof: false, is_quirky_split: false,
+    needs_modernisation: false, modernisation_reason: '', imputed_refurb_gbp: 0,
+    vision_ext_photos: null, vision_label: null, to_work_min: null,
+    to_work_label: '\u2014', to_work_rail_min: null, to_work_bike_min: null,
+    to_work_bike_km: null, to_work_bus_legs: 0, to_centre_min: null,
+    to_centre_hub: null, to_centre_label: '\u2014', delta_work_vs_now: null,
+    delta_centre_vs_now: null, nearest_station: null, station_lines: [],
+    walk_min: null, route_provenance: 'UNKNOWN_ROUTE', commute_flag: null,
+    bathrooms: null, has_pool: false, so_income_tax_monthly_gbp: 0.0,
+    so_required_gross_gbp: null, score_adjustments: [], rule_score_delta: 0.0,
+    rule_notes: [], also_on: [], rent_est: false, so_rent_pct: null,
+    status_kind: 'ACTIVE', status_label: 'Active', status_note: '',
+    bypassed_filter: '', bypassed_filter_label: 'Clean (No Bypass)',
+    is_low_rent_bypass: false, enquiry: null, notes: [], image_url: '',
+    price_drop_gbp: 0, price_drop_pct: 0.0, days_on_market: 0, motivated_seller: false,
+    sc_per_sqm_gbp: null, building_sc_outlier: false, building_ews1_status: null,
+    building_sibling_count: 1, building_owner_note_count: 0, ppd_median_price_gbp: null,
+    ppd_sale_count: 0, ppd_match_level: null, ppd_fmv_deviation_pct: null,
+    disguised_studio_flag: false, studio_reason: '', ocr_extracted_sqm: null,
+  };
+
+  function hydrateCatalogWirePayload(payload) {
+    if (!payload || !Array.isArray(payload.items)) return payload;
+    payload.items.forEach((it) => {
+      if (!it || typeof it !== 'object') return;
+      if (it.score !== undefined) {
+        if (it.score_overall === undefined) it.score_overall = it.score;
+        if (it.score_own_home === undefined) it.score_own_home = it.score;
+      }
+      for (const [k, defVal] of Object.entries(CATALOG_WIRE_DEFAULTS)) {
+        if (it[k] === undefined) it[k] = Array.isArray(defVal) ? [] : defVal;
+      }
+    });
+    return payload;
+  }
+
   async function handleGetItems() {
     await ensureUser();
     const [catItems, live, adm] = await Promise.all([
@@ -617,7 +659,7 @@
       loadAdminOverlaysIfAdmin(),
     ]);
 
-    const base = JSON.parse(JSON.stringify(catItems));
+    const base = hydrateCatalogWirePayload(JSON.parse(JSON.stringify(catItems)));
     const byPidOverlay = (adm.overlay && adm.overlay.by_pid) || {};
     if (currentUserRole === 'admin' && adm.overlay) {
       if (adm.configFull && adm.configFull.config) base.config = adm.configFull.config;

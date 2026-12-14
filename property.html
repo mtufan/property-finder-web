@@ -3,9 +3,9 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://unpkg.com https://cdn.tailwindcss.com; style-src 'self' 'unsafe-inline' https://unpkg.com; img-src 'self' data: blob: https:; connect-src 'self' http://127.0.0.1:8766 https://*.supabase.co; object-src 'none'; base-uri 'self';" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://unpkg.com; style-src 'self' 'unsafe-inline' https://unpkg.com; img-src 'self' data: blob: https:; connect-src 'self' http://127.0.0.1:8766 https://*.supabase.co; object-src 'none'; base-uri 'self';" />
   <title>PROPERTY_FINDER — Property Detail</title>
-  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="./assets/app.css" />
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.min.js" integrity="sha384-WNkkpSDVun++lc5olg6hk3UJoG6WIndnfdfLtjOTYBJYWqroRMUETn46wGgXAmM5" crossorigin="anonymous"></script>
   <script src="./cloud_bridge.js"></script>
   <style>
@@ -195,12 +195,13 @@
       const mortMo = calcMonthlyMortgage(loanGbp, rate, term);
       const soRent = Number(DATA.mortgage_and_cashflow.monthly_so_rent_gbp || 0);
       const scGr = Number(DATA.mortgage_and_cashflow.monthly_service_charge_and_ground_rent_gbp || 0);
-      const totalMo = mortMo + soRent + scGr;
+      const soTax = Number(DATA.mortgage_and_cashflow.so_income_tax_monthly_gbp || 0);
+      const totalMo = mortMo + soRent + scGr + soTax;
 
       document.getElementById('wi-out-dep').textContent = fmtGbp(depGbp);
       document.getElementById('wi-out-loan').textContent = fmtGbp(loanGbp);
       document.getElementById('wi-out-mort').textContent = fmtGbp(mortMo) + '/mo';
-      document.getElementById('wi-out-total').textContent = fmtGbp(totalMo) + '/mo';
+      document.getElementById('wi-out-total').textContent = fmtGbp(totalMo) + '/mo' + (soTax > 0 ? ' (incl. ' + fmtGbp(soTax) + ' tax)' : '');
     }
 
     function renderPage() {
@@ -208,6 +209,10 @@
       const sp = DATA.property_specs;
       const ct = DATA.critical_terms;
       const mc = DATA.mortgage_and_cashflow;
+      const pv = DATA.price_velocity || {};
+      const bi = DATA.building_intel || {};
+      const ppd = DATA.land_registry_comps || {};
+      const fpo = DATA.floorplan_ocr || null;
       const sc = DATA.scores;
       const dec = DATA.decision;
       document.title = `#${id.pid} — ${id.address} | PROPERTY_FINDER v${DATA.version || '2.15.7'}`;
@@ -469,14 +474,35 @@
             </div>
             ${mc.is_auction_guide_estimate ? `<span class="px-2.5 py-1 rounded bg-amber-500/20 text-amber-300 font-bold">⚠ Auction Guide Price — Actual Sale Price Likely Higher</span>` : ''}
           </div>
-          <div class="grid grid-cols-2 md:grid-cols-4 ${mc.scenario_b2_upfront_cash_gbp != null ? 'lg:grid-cols-7' : 'lg:grid-cols-6'} gap-2 font-mono">
+          <div class="grid grid-cols-1 md:grid-cols-3 gap-2 font-mono">
             <div class="p-2.5 rounded bg-[var(--background)]"><div class="text-[10px] text-[var(--muted-foreground)]">Deposit Used</div><div class="text-sm font-bold">${fmtGbp(mc.deposit_used_gbp)}</div></div>
             <div class="p-2.5 rounded bg-[var(--background)]"><div class="text-[10px] text-[var(--muted-foreground)]">Mortgage Loan</div><div class="text-sm font-bold">${fmtGbp(mc.mortgage_principal_gbp)}</div></div>
-            <div class="p-2.5 rounded bg-[var(--background)]"><div class="text-[10px] text-[var(--muted-foreground)]">Mortgage / mo</div><div class="text-sm font-bold">${fmtGbp(mc.monthly_mortgage_payment_gbp)}/mo</div></div>
-            <div class="p-2.5 rounded bg-[var(--background)]"><div class="text-[10px] text-[var(--muted-foreground)]">SO Rent / mo</div><div class="text-sm font-bold">${fmtGbp(mc.monthly_so_rent_gbp)}/mo</div></div>
-            <div class="p-2.5 rounded bg-[var(--background)]"><div class="text-[10px] text-[var(--muted-foreground)]">Service + GR / mo</div><div class="text-sm font-bold">${fmtGbp(mc.monthly_service_charge_and_ground_rent_gbp)}/mo</div></div>
-            <div class="p-2.5 rounded bg-[var(--primary)]/20 border border-[var(--primary)]"><div class="text-[10px] text-sky-300">${id.sale_mechanism === 'SHARED_OWNERSHIP' ? 'Your 25y Monthly Outflow' : 'Total Monthly Cash'}</div><div class="text-sm font-bold text-sky-300">${fmtGbp(mc.total_monthly_cash_outflow_gbp)}/mo</div></div>
-            ${mc.scenario_b2_upfront_cash_gbp != null ? `<div class="p-2.5 rounded bg-[var(--background)]"><div class="text-[10px] text-[var(--muted-foreground)]">Upfront Cash (incl SDLT)</div><div class="text-sm font-bold">${fmtGbp(mc.scenario_b2_upfront_cash_gbp)}</div></div>` : ''}
+            ${mc.scenario_b2_upfront_cash_gbp != null ? `<div class="p-2.5 rounded bg-[var(--background)]" title="Deposit ${fmtGbp(mc.deposit_used_gbp)} + SDLT ${fmtGbp(mc.sdlt_standard_or_so_gbp || 0)} + Legal/Survey fees"><div class="text-[10px] text-[var(--muted-foreground)]">Upfront Cash (${Number(mc.sdlt_standard_or_so_gbp || 0) > 0 ? 'Dep + Legal + SDLT ' + fmtGbp(mc.sdlt_standard_or_so_gbp) : 'Dep + Legal · £0 SDLT'})</div><div class="text-sm font-bold">${fmtGbp(mc.scenario_b2_upfront_cash_gbp)}</div></div>` : ''}
+          </div>
+          <div class="p-3 rounded-xl bg-[var(--background)] border border-[var(--border)] font-mono space-y-1.5">
+            <div class="text-[11px] font-bold text-[var(--muted-foreground)] uppercase tracking-wide mb-1">Monthly Cost Breakdown</div>
+            <div class="flex justify-between items-center text-xs">
+              <span class="text-[var(--muted-foreground)]">Mortgage / mo</span>
+              <span class="font-bold">${fmtGbp(mc.monthly_mortgage_payment_gbp)}/mo</span>
+            </div>
+            ${(id.sale_mechanism === 'SHARED_OWNERSHIP' || Number(mc.monthly_so_rent_gbp || 0) > 0) ? `
+            <div class="flex justify-between items-center text-xs">
+              <span class="text-[var(--muted-foreground)]">+ SO Rent / mo</span>
+              <span class="font-bold">+ ${fmtGbp(mc.monthly_so_rent_gbp)}/mo</span>
+            </div>` : ''}
+            <div class="flex justify-between items-center text-xs">
+              <span class="text-[var(--muted-foreground)]">+ Service Charge + GR / mo</span>
+              <span class="font-bold">+ ${fmtGbp(mc.monthly_service_charge_and_ground_rent_gbp)}/mo</span>
+            </div>
+            ${Number(mc.so_income_tax_monthly_gbp || 0) > 0 ? `
+            <div class="flex justify-between items-center text-xs text-amber-300">
+              <span>+ &gt;£54k Income-Bump Tax (${mc.so_required_gross_gbp ? 'HA req. ' + fmtGbp(mc.so_required_gross_gbp) + ' gross' : '42% above £54k'})</span>
+              <span class="font-bold">+ ${fmtGbp(mc.so_income_tax_monthly_gbp)}/mo</span>
+            </div>` : ''}
+            <div class="border-t border-[var(--border)] pt-2 mt-1 flex justify-between items-center text-sm font-bold text-sky-300">
+              <span>= ${id.sale_mechanism === 'SHARED_OWNERSHIP' ? 'Total Monthly Cash Outflow' : 'Total Monthly Cash'}</span>
+              <span>${fmtGbp(mc.total_monthly_cash_outflow_gbp)}/mo</span>
+            </div>
           </div>
 
           <!-- Interactive What-If Rate & Deposit Tester -->
@@ -525,6 +551,56 @@
             <div class="p-3 rounded-lg bg-[var(--background)] border border-[var(--border)]"><div class="text-[10px] text-[var(--muted-foreground)]">Bargain / Wildcard</div><div class="text-xl font-bold">${escHtml(sc.wildcard ?? '—')}</div></div>
           </div>
           <div class="space-y-2 pt-1">${pillarHtml}</div>
+        </div>
+
+        <!-- 6. Home-Buyer Intelligence: Price Velocity, Land Registry Comps, Building Intel & Floorplan OCR -->
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 space-y-2">
+            <h2 class="text-sm font-bold">📉 Price Velocity &amp; Time on Market</h2>
+            <div class="grid grid-cols-3 gap-2 font-mono text-[11px]">
+              <div class="p-2 rounded bg-[var(--background)]"><div class="text-[10px] text-[var(--muted-foreground)]">Price Drop</div><div class="font-bold ${pv.price_drop_pct > 0 ? 'text-emerald-400' : ''}">${pv.price_drop_pct > 0 ? `-${pv.price_drop_pct}% (£${Number(pv.price_drop_gbp || 0).toLocaleString()})` : '0%'}</div></div>
+              <div class="p-2 rounded bg-[var(--background)]"><div class="text-[10px] text-[var(--muted-foreground)]">Days on Market</div><div class="font-bold">${pv.days_on_market ?? 0}d</div></div>
+              <div class="p-2 rounded bg-[var(--background)]"><div class="text-[10px] text-[var(--muted-foreground)]">Seller Signal</div><div class="font-bold ${pv.motivated_seller ? 'text-amber-300' : ''}">${pv.motivated_seller ? '🔥 Motivated' : 'Standard'}</div></div>
+            </div>
+            ${(pv.price_history && pv.price_history.length > 1) ? `<div class="text-[11px] font-mono text-[var(--muted-foreground)]">History: ${pv.price_history.map(h => `${escHtml(h.date)}: £${Number(h.price_gbp).toLocaleString()}`).join(' → ')}</div>` : ''}
+          </div>
+
+          <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 space-y-2">
+            <h2 class="text-sm font-bold">📊 HM Land Registry Sold Comps</h2>
+            ${ppd.ppd_sale_count > 0 ? `
+              <div class="grid grid-cols-3 gap-2 font-mono text-[11px]">
+                <div class="p-2 rounded bg-[var(--background)]"><div class="text-[10px] text-[var(--muted-foreground)]">Sold Median (${escHtml(ppd.ppd_match_level || '')})</div><div class="font-bold">£${Number(ppd.ppd_median_price_gbp || 0).toLocaleString()}</div></div>
+                <div class="p-2 rounded bg-[var(--background)]"><div class="text-[10px] text-[var(--muted-foreground)]">vs Sold Price</div><div class="font-bold ${ppd.ppd_fmv_deviation_pct <= -5 ? 'text-emerald-400' : (ppd.ppd_fmv_deviation_pct >= 10 ? 'text-rose-400' : '')}">${ppd.ppd_fmv_deviation_pct != null ? (ppd.ppd_fmv_deviation_pct > 0 ? '+' : '') + ppd.ppd_fmv_deviation_pct + '%' : '—'}</div></div>
+                <div class="p-2 rounded bg-[var(--background)]"><div class="text-[10px] text-[var(--muted-foreground)]">Matched Sales</div><div class="font-bold">${ppd.ppd_sale_count} (latest ${escHtml(ppd.ppd_latest_date || '—')})</div></div>
+              </div>
+              <div class="space-y-1 max-h-28 overflow-y-auto text-[11px] font-mono">
+                ${(ppd.ppd_recent_sales || []).map(s => `<div class="flex justify-between px-2 py-1 rounded bg-[var(--background)]"><span>${escHtml(s.date)} · ${escHtml([s.saon, s.paon, s.street].filter(Boolean).join(' '))}</span><span class="font-bold">£${Number(s.price_gbp).toLocaleString()}</span></div>`).join('')}
+              </div>
+            ` : '<div class="text-xs text-[var(--muted-foreground)]">No recent HM Land Registry flat sales matched for this postcode yet.</div>'}
+          </div>
+
+          <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 space-y-2">
+            <h2 class="text-sm font-bold">🏢 Building SC &amp; EWS1 / Cladding Intel (${escHtml(bi.building_label || 'Block')})</h2>
+            <div class="grid grid-cols-3 gap-2 font-mono text-[11px]">
+              <div class="p-2 rounded bg-[var(--background)]"><div class="text-[10px] text-[var(--muted-foreground)]">SC / m²</div><div class="font-bold ${bi.building_sc_outlier ? 'text-rose-400' : ''}">${bi.sc_per_sqm_gbp != null ? '£' + bi.sc_per_sqm_gbp + '/m²' : '—'}${bi.building_sc_outlier ? ' ⚠️' : ''}</div></div>
+              <div class="p-2 rounded bg-[var(--background)]"><div class="text-[10px] text-[var(--muted-foreground)]">Block SC Median</div><div class="font-bold">${bi.building_sc_median_gbp != null ? '£' + Math.round(bi.building_sc_median_gbp).toLocaleString() + '/yr' : '—'}</div></div>
+              <div class="p-2 rounded bg-[var(--background)]"><div class="text-[10px] text-[var(--muted-foreground)]">EWS1 / Cladding</div><div class="font-bold ${bi.building_ews1_status === 'EWS1_PASS' ? 'text-emerald-400' : (bi.building_ews1_status === 'CLADDING_RISK' ? 'text-rose-400' : '')}">${escHtml(bi.building_ews1_status || 'Unstated')}</div></div>
+            </div>
+            ${bi.building_ews1_summary ? `<div class="text-[11px] text-[var(--muted-foreground)]">Signal: ${escHtml(bi.building_ews1_summary)}</div>` : ''}
+            ${(bi.building_owner_notes && bi.building_owner_notes.length) ? `<div class="space-y-1 text-[11px]"><div class="font-semibold text-sky-300">Sibling Block Notes:</div>${bi.building_owner_notes.map(n => `<div class="p-1.5 rounded bg-[var(--background)] border border-[var(--border)]"><span class="font-mono text-[10px] text-[var(--muted-foreground)]">#${escHtml(n.pid)} · </span>${escHtml(n.note_body)}</div>`).join('')}</div>` : ''}
+          </div>
+
+          <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 space-y-2">
+            <h2 class="text-sm font-bold">📐 Floorplan OCR / Vision</h2>
+            ${fpo ? `
+              <div class="grid grid-cols-2 gap-2 font-mono text-[11px]">
+                <div class="p-2 rounded bg-[var(--background)]"><div class="text-[10px] text-[var(--muted-foreground)]">OCR Extracted Area</div><div class="font-bold">${fpo.extracted_sqm != null ? `${fpo.extracted_sqm} m² (${fpo.extracted_sqft || '—'} sqft)` : 'Not printed'}</div></div>
+                <div class="p-2 rounded bg-[var(--background)]"><div class="text-[10px] text-[var(--muted-foreground)]">Layout Check</div><div class="font-bold ${fpo.disguised_studio_flag ? 'text-amber-300' : 'text-emerald-400'}">${fpo.disguised_studio_flag ? '⚠️ Disguised Studio?' : '✓ Distinct Bedroom'}</div></div>
+              </div>
+              ${fpo.studio_reason ? `<div class="text-[11px] text-amber-300">${escHtml(fpo.studio_reason)}</div>` : ''}
+              ${(fpo.room_labels && fpo.room_labels.length) ? `<div class="text-[11px] font-mono text-[var(--muted-foreground)]">Rooms: ${escHtml(fpo.room_labels.join(' · '))}</div>` : ''}
+            ` : '<div class="text-xs text-[var(--muted-foreground)]">Floorplan OCR not run for this listing yet.</div>'}
+          </div>
         </div>
       `;
 
