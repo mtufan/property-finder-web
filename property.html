@@ -449,7 +449,7 @@
               <div class="p-2.5 rounded bg-[var(--background)]"><div class="text-[10px] text-[var(--muted-foreground)]">Asking / Share Price</div><div class="text-sm font-bold text-emerald-400">${fmtGbp(ct.asking_price_gbp)}</div></div>
               <div class="p-2.5 rounded bg-[var(--background)]"><div class="text-[10px] text-[var(--muted-foreground)]">Full Market Value (FMV)</div><div class="text-sm font-bold">${fmtGbp(ct.full_market_value_gbp)} ${ct.share_pct ? '(' + escHtml(ct.share_pct) + '% share)' : ''}</div></div>
               <div class="p-2.5 rounded bg-[var(--background)]"><div class="text-[10px] text-[var(--muted-foreground)]">Remaining Lease</div><div class="text-sm font-bold">${ct.lease_years_remaining != null ? Math.round(Number(ct.lease_years_remaining)) + ' years' : 'Unverified'}</div></div>
-              <div class="p-2.5 rounded bg-[var(--background)]"><div class="text-[10px] text-[var(--muted-foreground)]">Service Charge</div><div class="text-sm font-bold">${ct.annual_service_charge_gbp != null ? fmtGbp(ct.annual_service_charge_gbp) + '/yr (' + fmtGbp(ct.monthly_service_charge_gbp) + '/mo)' : 'Fallback £150/mo'}</div></div>
+              <div class="p-2.5 rounded bg-[var(--background)]"><div class="text-[10px] text-[var(--muted-foreground)]">Service Charge</div><div class="text-sm font-bold">${ct.annual_service_charge_gbp != null ? fmtGbp(ct.annual_service_charge_gbp) + '/yr (' + fmtGbp(ct.monthly_service_charge_gbp) + '/mo)' : (ct.building_imputed_sc_annual_gbp != null ? fmtGbp(ct.building_imputed_sc_annual_gbp) + '/yr (' + fmtGbp(ct.building_imputed_sc_monthly_gbp) + '/mo) <span class="ml-1 px-1.5 py-0.5 text-[10px] rounded bg-amber-500/20 text-amber-300" title="' + escHtml(ct.building_imputed_sc_source || 'BUILDING_SIBLING') + '">🏢 Building est.</span>' : 'Fallback £150/mo')}</div></div>
               <div class="p-2.5 rounded bg-[var(--background)]"><div class="text-[10px] text-[var(--muted-foreground)]">Ground Rent</div><div class="text-sm font-bold">${ct.annual_ground_rent_gbp != null ? fmtGbp(ct.annual_ground_rent_gbp) + '/yr' : '£0 / Unstated'}</div></div>
               <div class="p-2.5 rounded bg-[var(--background)]"><div class="text-[10px] text-[var(--muted-foreground)]">SO Rent on Unsold Equity</div><div class="text-sm font-bold">${ct.monthly_so_rent_gbp != null ? fmtGbp(ct.monthly_so_rent_gbp) + '/mo' + (ct.unsold_equity_rent_rate_pct ? ' (' + Number(ct.unsold_equity_rent_rate_pct).toFixed(2) + '%)' : '') : 'N/A'}</div></div>
             </div>
@@ -491,7 +491,7 @@
               <span class="font-bold">+ ${fmtGbp(mc.monthly_so_rent_gbp)}/mo</span>
             </div>` : ''}
             <div class="flex justify-between items-center text-xs">
-              <span class="text-[var(--muted-foreground)]">+ Service Charge + GR / mo</span>
+              <span class="text-[var(--muted-foreground)]">+ Service Charge + GR / mo ${mc.sc_imputed_from_building ? '<span class="ml-1 px-1.5 py-0.5 text-[10px] rounded bg-amber-500/20 text-amber-300" title="' + escHtml(mc.building_imputed_sc_source || 'BUILDING_SIBLING') + '">🏢 Building est.</span>' : ''}</span>
               <span class="font-bold">+ ${fmtGbp(mc.monthly_service_charge_and_ground_rent_gbp)}/mo</span>
             </div>
             ${Number(mc.so_income_tax_monthly_gbp || 0) > 0 ? `

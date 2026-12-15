@@ -281,7 +281,7 @@ export function renderActiveFilterChips() {
   const inputDefs = [
     ['f-pid', 'ID'], ['f-addr', 'Search'], ['f-work', 'Work'], ['f-centre', 'Centre'],
     ['f-walk', 'Walk'], ['f-rent-pct', 'Rem. Rent'], ['f-score', 'Score'],
-    ['f-date', 'Date'], ['f-date-window', 'Activity'], ['f-min-inc-expr', 'MinInc'],
+    ['f-date', 'Date'], ['f-date-window', 'Activity'], ['f-date-from', 'From'], ['f-date-to', 'To'], ['f-min-inc-expr', 'MinInc'],
   ];
   inputDefs.forEach(([id, lbl]) => {
     const v = (document.getElementById(id)?.value || '').trim();
@@ -317,8 +317,30 @@ export function renderActiveFilterChips() {
   ).join('');
 }
 
+export function onDateWindowPresetChange() {
+  const winEl = document.getElementById('f-date-window');
+  const val = (winEl?.value || '').trim();
+  if (val && val !== 'reduced') {
+    const fromEl = document.getElementById('f-date-from');
+    const toEl = document.getElementById('f-date-to');
+    if (fromEl) fromEl.value = '';
+    if (toEl) toEl.value = '';
+  }
+  render();
+}
+
+export function onCustomDateRangeChange() {
+  const fromVal = (document.getElementById('f-date-from')?.value || '').trim();
+  const toVal = (document.getElementById('f-date-to')?.value || '').trim();
+  const winEl = document.getElementById('f-date-window');
+  if ((fromVal || toVal) && winEl && winEl.value && winEl.value !== 'reduced') {
+    winEl.value = '';
+  }
+  render();
+}
+
 export function clearAllFilters() {
-  ['f-pid', 'f-addr', 'q-addr', 'f-work', 'f-centre', 'f-walk', 'f-rent-pct', 'q-rent-preset', 'f-score', 'f-date', 'f-date-window', 'f-min-inc-expr', 'm-addr', 'm-score', 'm-work'].forEach((id) => {
+  ['f-pid', 'f-addr', 'q-addr', 'f-work', 'f-centre', 'f-walk', 'f-rent-pct', 'q-rent-preset', 'f-score', 'f-date', 'f-date-window', 'f-date-from', 'f-date-to', 'f-min-inc-expr', 'm-addr', 'm-score', 'm-work'].forEach((id) => {
     const el = document.getElementById(id);
     if (el) el.value = '';
   });
@@ -408,6 +430,8 @@ export function render(keepPage = false) {
   const fsc = document.getElementById('f-score').value.trim();
   const fd = document.getElementById('f-date').value.trim().toLowerCase();
   const fDateWin = (document.getElementById('f-date-window')?.value || '').trim();
+  const fDateFrom = (document.getElementById('f-date-from')?.value || '').trim();
+  const fDateTo = (document.getElementById('f-date-to')?.value || '').trim();
   const fMinInc = (document.getElementById('f-min-inc-expr')?.value || '').trim();
   const fIncOnly = Boolean(document.getElementById('f-min-inc-only')?.checked);
 
@@ -421,6 +445,17 @@ export function render(keepPage = false) {
     const ts = Date.parse(latest + 'T00:00:00Z');
     if (Number.isNaN(ts)) return false;
     return ((nowMs - ts) / 86400000) <= (Number(winVal) + 0.999);
+  }
+
+  function matchDateRange(dateDisplay, fromIso, toIso) {
+    if (!fromIso && !toIso) return true;
+    const s = String(dateDisplay || '');
+    const matches = s.match(/\d{4}-\d{2}-\d{2}/g);
+    if (!matches || matches.length === 0) return false;
+    const latest = matches[matches.length - 1];
+    if (fromIso && latest < fromIso) return false;
+    if (toIso && latest > toIso) return false;
+    return true;
   }
 
   function matchIncomeExpr(val, rawExpr, requireStated) {
@@ -487,6 +522,7 @@ export function render(keepPage = false) {
     if (fsc && !matchNumExpr(it.score, fsc)) return false;
     if (fd && !it.date_display.toLowerCase().includes(fd)) return false;
     if (fDateWin && !matchDateWindow(it.date_display, fDateWin, nowMs)) return false;
+    if ((fDateFrom || fDateTo) && !matchDateRange(it.date_display, fDateFrom, fDateTo)) return false;
     if (fIncOnly && !fMinInc && it.min_income_req_gbp == null) return false;
     if (fMinInc && !matchIncomeExpr(it.min_income_req_gbp, fMinInc, fIncOnly)) return false;
     for (const col of MULTI_COLS) {
@@ -931,6 +967,8 @@ export function captureCurrentSoftFilterState() {
       'f-score': document.getElementById('f-score')?.value || '',
       'f-date': document.getElementById('f-date')?.value || '',
       'f-date-window': document.getElementById('f-date-window')?.value || '',
+      'f-date-from': document.getElementById('f-date-from')?.value || '',
+      'f-date-to': document.getElementById('f-date-to')?.value || '',
       'f-min-inc-expr': document.getElementById('f-min-inc-expr')?.value || '',
     },
     minIncOnly: Boolean(document.getElementById('f-min-inc-only')?.checked),
@@ -947,7 +985,7 @@ export function captureCurrentSoftFilterState() {
 
 export function applySoftFilterState(sfState) {
   if (!sfState) return;
-  ['f-pid', 'f-addr', 'f-work', 'f-centre', 'f-walk', 'f-rent-pct', 'f-score', 'f-date', 'f-date-window', 'f-min-inc-expr'].forEach((id) => {
+  ['f-pid', 'f-addr', 'f-work', 'f-centre', 'f-walk', 'f-rent-pct', 'f-score', 'f-date', 'f-date-window', 'f-date-from', 'f-date-to', 'f-min-inc-expr'].forEach((id) => {
     const el = document.getElementById(id);
     if (el) el.value = (sfState.inputs && sfState.inputs[id]) ? sfState.inputs[id] : '';
   });
