@@ -212,6 +212,7 @@
       const pv = DATA.price_velocity || {};
       const bi = DATA.building_intel || {};
       const ppd = DATA.land_registry_comps || {};
+      const rri = DATA.room_rent_intel || null;
       const fpo = DATA.floorplan_ocr || null;
       const sc = DATA.scores;
       const dec = DATA.decision;
@@ -578,6 +579,30 @@
               </div>
             ` : '<div class="text-xs text-[var(--muted-foreground)]">No recent HM Land Registry flat sales matched for this postcode yet.</div>'}
           </div>
+
+          ${rri ? `
+          <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 space-y-2">
+            <div class="flex items-center justify-between">
+              <h2 class="text-sm font-bold">🛏️ Spare-Room Rent Estimator (Lodger)</h2>
+              <span class="px-2 py-0.5 rounded bg-indigo-500/20 text-indigo-300 font-mono text-[11px]">${escHtml(rri.match_label || '')}</span>
+            </div>
+            ${rri.median_room_rent_gbp != null ? `
+              <div class="grid grid-cols-3 gap-2 font-mono text-[11px]">
+                <div class="p-2 rounded bg-[var(--background)]"><div class="text-[10px] text-[var(--muted-foreground)]">Median Room Rent</div><div class="font-bold">£${Number(rri.median_room_rent_gbp).toLocaleString()}/mo</div></div>
+                <div class="p-2 rounded bg-[var(--background)]"><div class="text-[10px] text-[var(--muted-foreground)]">Range (${rri.comp_count} comps)</div><div class="font-bold">£${Number(rri.min_room_rent_gbp || 0).toLocaleString()}–£${Number(rri.max_room_rent_gbp || 0).toLocaleString()}</div></div>
+                <div class="p-2 rounded bg-[var(--background)]"><div class="text-[10px] text-[var(--muted-foreground)]">Est. Net Outflow</div><div class="font-bold text-emerald-400">${rri.est_net_monthly_after_room_gbp != null ? '£' + Number(rri.est_net_monthly_after_room_gbp).toLocaleString() + '/mo' : '—'}</div></div>
+              </div>
+              <div class="space-y-1 max-h-32 overflow-y-auto text-[11px] font-mono">
+                ${(rri.top_comps || []).map(c => `<a href="${escHtml(c.url)}" target="_blank" rel="noopener noreferrer" class="flex justify-between px-2 py-1 rounded bg-[var(--background)] hover:bg-slate-800/60"><span class="truncate">[${escHtml(c.source_portal)}] ${escHtml(c.title || c.address)} ${c.distance_m != null ? '(' + c.distance_m + 'm)' : ''}</span><span class="font-bold text-indigo-300 shrink-0">£${Number(c.monthly_rent_gbp).toLocaleString()}/mo ↗</span></a>`).join('')}
+              </div>
+            ` : '<div class="text-xs text-[var(--muted-foreground)]">No cached room comps yet — use the live links below.</div>'}
+            <div class="flex flex-wrap gap-2 text-[11px] pt-1">
+              <a href="${escHtml((rri.search_links || {}).openrent || '#')}" target="_blank" rel="noopener noreferrer" class="px-2 py-1 rounded border border-[var(--border)]">OpenRent Rooms ↗</a>
+              <a href="${escHtml((rri.search_links || {}).rightmove || '#')}" target="_blank" rel="noopener noreferrer" class="px-2 py-1 rounded border border-[var(--border)]">Rightmove Flatshare ↗</a>
+              <a href="${escHtml((rri.search_links || {}).spareroom || '#')}" target="_blank" rel="noopener noreferrer" class="px-2 py-1 rounded border border-[var(--border)]">SpareRoom ↗</a>
+            </div>
+          </div>
+          ` : ''}
 
           <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 space-y-2">
             <h2 class="text-sm font-bold">🏢 Building SC &amp; EWS1 / Cladding Intel (${escHtml(bi.building_label || 'Block')})</h2>
