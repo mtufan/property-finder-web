@@ -628,7 +628,7 @@
     rule_notes: [], also_on: [], rent_est: false, so_rent_pct: null,
     status_kind: 'ACTIVE', status_label: 'Active', status_note: '',
     bypassed_filter: '', bypassed_filter_label: 'Clean (No Bypass)',
-    is_low_rent_bypass: false, enquiry: null, notes: [], image_url: '',
+    is_low_rent_bypass: false, enquiry: null, notes: [], image_url: '', thumbs: [],
     price_drop_gbp: 0, price_drop_pct: 0.0, days_on_market: 0, motivated_seller: false,
     sc_per_sqm_gbp: null, building_sc_outlier: false, building_ews1_status: null,
     building_sibling_count: 1, building_owner_note_count: 0, ppd_median_price_gbp: null,
