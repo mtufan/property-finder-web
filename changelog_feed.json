@@ -1,0 +1,923 @@
+{
+  "schema_version": 1,
+  "project": {
+    "id": "lpe",
+    "name": "London Property Engine",
+    "repo": "mtufan/london-property-engine"
+  },
+  "entries": [
+    {
+      "version": "v3.1.0",
+      "date": "2026-12-17",
+      "title": "Native V3 #/changelog Timeline, Lossless SQLite Compaction & Offline Job Guard",
+      "summary": "Native V3 Interactive Changelog (web/src/pages/ChangelogPage.tsx, scripts/build_changelog_feed.py, web/public/changelog_feed.json):",
+      "tags": [
+        "UI",
+        "Finance",
+        "Vision",
+        "Portals",
+        "Fix",
+        "Infra"
+      ],
+      "tryRoute": "#/notifications",
+      "hasBeforeAfter": false,
+      "screenshots": [],
+      "bullets": [
+        "Native V3 Interactive Changelog (web/src/pages/ChangelogPage.tsx, scripts/build_changelog_feed.py, web/public/changelog_feed.json):",
+        "Built portable changelog_feed.json (schema_version: 1, ready for future multi-project Hub aggregation across LPE, Dolmu\u015f, Gala2026 & Dev Academy) and mounted #/changelog directly inside V3 (Header.tsx button in both desktop & mobile nav).",
+        "Features live keyword search, category filter pills with counts (All, UI, Finance, Vision, Portals, Fix, Infra), interactive draggable V2\u2194V3 Before/After slider, clickable screenshot lightbox (\u2190, \u2192, Esc), expandable Technical Details, and Open \u2192 deep-links.",
+        "Lossless SQLite Compaction & Cleanup (src/v2/storage.py compact_vault_lossless, src/v2/cli.py compact-vault):",
+        "Compacted data/v2_local/property_finder_v2.sqlite from 680.9 MB \u2192 441.03 MB (17,593 non-shortlist derived eval traces + 1,209 dead/SSTC raw_source_json cleared + VACUUM), keeping 100% of ACTIVE excluded flats' raw facts, criteria & vision embeddings intact for lossless re-inclusion.",
+        "Pruned superseded CLIP prompt_vecs_v{2..5}.npz caches and 3 zero-ref keys in config/engine_config.json; fixed WriterLock double-acquire in cli.py.",
+        "Job Offline/DNS Guard (src/v2/jobs.py _check_network_reachable):",
+        "Added 3s DNS pre-flight check so LaunchAgents waking offline return SKIPPED_OFFLINE (exit 0) instead of noisy FAILED alerts.",
+        "Verification: npx tsc --noEmit && npm run build clean, 166 / 166 Python unit tests passing, live Playwright E2E passing across Desktop (1440\u00d7900) and Foldable (403\u00d7870 & 900\u00d7900), and fresh-context QA audit clean."
+      ]
+    },
+    {
+      "version": "v3.0.0",
+      "date": "2026-12-16",
+      "title": "V3 Root Cutover, Parity Completion & V2 Classic Archival",
+      "summary": "Closed Remaining V3 Parity Gaps & Fixed Config Schema Drift (web/src/, web/public/, src/v2/area_manager.py):",
+      "tags": [
+        "UI",
+        "Finance",
+        "Vision",
+        "Fix",
+        "Infra"
+      ],
+      "tryRoute": "#/",
+      "hasBeforeAfter": true,
+      "screenshots": [],
+      "bullets": [
+        "Closed Remaining V3 Parity Gaps & Fixed Config Schema Drift (web/src/, web/public/, src/v2/area_manager.py):",
+        "Decoupled V3 from V2 by moving cloud_bridge.js and so_low_rent_guide.html into web/public/, updating web/index.html (./cloud_bridge.js) and fetchItems() fallback (./items.json), and adding thumbs: [] to CATALOG_WIRE_DEFAULTS.",
+        "Wired Viewing Photo Upload (window.PFCloud.uploadViewingPhoto) into PropertyDetailPage.tsx (cloud admin mode), Preferred Areas CRUD (postMapPreferences + lifestyle_overrides toggle) into SplitMap.tsx Layers popover, and normalized area_manager.py action casing (exclude/flex/clear).",
+        "Fixed HardFiltersPage.tsx to read/write discovery_machine_rules, buyer_financial_profile, full declarative owner_rules.rules (rule.active !== false), and sync search_channels on save; fixed VisionTrainerPage.tsx API field mappings and gated local-only editors behind !isCloudMode() to prevent 501 errors in Cloud Admin mode.",
+        "Replaced the V2 Classic \u2197 header link in Header.tsx with a local Changelog link.",
+        "V2 Classic Archival & V3 Root Promotion (archive/v2_classic_ui/, src/v2/backoffice_server.py, src/v2/cli.py, src/v2/cloud_sync.py, src/v2/control_center_builder.py):",
+        "Checkpointed v2.21.0-v2-classic-final in Git and moved docs/control_center, tailwind.config.js, and scripts/build_tailwind_css.sh to archive/v2_classic_ui/ (stripping local items.json).",
+        "Promoted V3 to / (with /v3/ alias preserved) in backoffice_server.py, control_center_builder.py, and export_static_web_bundle (adding a hash-preserving /v3/index.html redirect and SPA rewrites), and added --legacy-v2 to python3 -m src.v2.cli serve-backoffice for 1-command V2 fallback.",
+        "Repository Cleanup & Evaluated Properties (docs/evaluated_properties/, archive/):",
+        "Created docs/evaluated_properties/ holding permanent property dossiers (14_VIVIENNE_HOUSE_SW12_9EL_DOSSIER.md and RUBICON_COURT_N1C_4AF_DOSSIER.md); archived superseded plans, reports, scripts, schema/ADR drafts, and deleted broken Dockerfile/render.yaml/.dockerignore and stale logs.",
+        "Verification: npx tsc --noEmit && npm run build clean, 164 / 164 Python unit tests passing, live Playwright E2E passing across Desktop (1440\u00d7900) and Foldable (403\u00d7870 & 900\u00d7900), --legacy-v2 verified, fresh-context QA audit completed, and deployed to mtufan/property-finder-web + Supabase Cloud."
+      ]
+    },
+    {
+      "version": "v2.21.0",
+      "date": "2026-12-15",
+      "title": "\"Throw Me 5\" (#/roulette) Casino-Style Adaptive Discovery",
+      "summary": "Adaptive Taste Engine (web/src/utils/rouletteEngine.ts):",
+      "tags": [
+        "UI",
+        "Finance",
+        "Fix",
+        "Infra"
+      ],
+      "tryRoute": "#/roulette",
+      "hasBeforeAfter": false,
+      "screenshots": [],
+      "bullets": [
+        "Adaptive Taste Engine (web/src/utils/rouletteEngine.ts):",
+        "Round 1 deals 5 stratified random unseen flats across distinct outcodes; Round 2+ dynamically learns from session Like (+3.0), Remove (-2.5), Seen (-0.2), and existing FAVOURITE/REJECTED decisions across outcode, borough, scheme (SO vs 100%), bed type, and monthly outflow proximity \u2014 dealing 4 taste-matched picks + 1 Wildcard per round with transparent reason badges (\ud83c\udfaf / \ud83c\udccf) and live +Preferring / \u2212Avoiding learning pills.",
+        "Casino UI & Deterministic Navigation (web/src/pages/RoulettePage.tsx, Header.tsx, App.tsx, AppContext.tsx, PropertyDetailPage.tsx):",
+        "Added \ud83c\udfb0 Throw Me 5 nav tab (#/roulette) with 1-click \u2605 Like, \ud83d\udc41 Seen (persisted in localStorage), \u2715 Remove, Check Details, Deal Next 5!, and Reset Seen.",
+        "Preserved the active hand in sessionStorage and added lastListRoute so clicking \u2190 Back from any Property Detail page returns straight to your current hand of 5.",
+        "Fixed a dead-code postcode scoping guard in src/v2/building_intel.py (if pc_val and normalize_postcode(pc_val): replacing target_bkey.startswith(\"PC:\")), cutting /api/property/ TTFB from 1.40s down to <0.25s.",
+        "Verified cleanly via tsc --noEmit && vite build (index-21e70724.js) and live Playwright E2E across Desktop (1440\u00d7900) and Foldable (403\u00d7870) with zero console errors or horizontal overflow."
+      ]
+    },
+    {
+      "version": "v2.20.0",
+      "date": "2026-12-15",
+      "title": "Spare-Room Rent Estimator (2+ Bed Shortlist) & Intermediate Rent Intelligence",
+      "summary": "New Rental Intelligence Engine (src/v2/rental_intel.py, src/v2/storage.py rental_market_comps):",
+      "tags": [
+        "UI",
+        "Finance",
+        "Portals",
+        "Fix",
+        "Infra"
+      ],
+      "tryRoute": "#/",
+      "hasBeforeAfter": false,
+      "screenshots": [],
+      "bullets": [
+        "New Rental Intelligence Engine (src/v2/rental_intel.py, src/v2/storage.py rental_market_comps):",
+        "Scoped strictly to qualifying 2+ bed shortlist listings (EVALUATED_SHORTLIST_CANDIDATE, 81 outcodes / 353 listings \u2014 never the 20k+ raw vault).",
+        "Live-scrapes OpenRent (searchType=rooms), Rightmove (mustHave=houseShare), and Share to Buy (Intermediate Rent, London Living Rent, Rent to Buy, Discount Market Rent) without polluting purchase portal_listings (2,557 comps cached: 1,931 OpenRent rooms, 523 Rightmove flatshares, 103 Share to Buy Intermediate/LLR).",
+        "Matches comps per property with strict hierarchy (SAME_BUILDING \u226480m/building token \u2192 SAME_POSTCODE \u2192 SAME_OUTCODE \u2192 NONE), computing median/min/max room rent, bills-included count, Est. Net Outflow after 1 lodger, UK Rent-a-Room \u00a3625/mo tax-free hint, clickable comp links, and live OpenRent/Rightmove/SpareRoom search links.",
+        "Detail Page UI, CLI & Automation (src/v2/detail_presenter.py, cloud_sync.py, cli.py, jobs.py, web/src/pages/PropertyDetailPage.tsx, docs/control_center/property.html):",
+        "Wired room_rent_intel into /api/property/ and guest-safe sanitize_detail_for_catalog (recomputing net outflow against standard 15%/5% preview).",
+        "Added Spare-Room Rent Estimator (Lodger) & Intermediate Rent / London Living Rent Nearby card on 2+ bed Property Detail pages (V3 React + V2 Classic) with clickable comp and live-search links (no separate page), plus 1 km OpenRent/Rightmove radius (area=1, bedrooms_max=-1, radius=0.5).",
+        "Upgraded the V3 Property Detail 3-photo hero mosaic (web/src/pages/PropertyDetailPage.tsx) with interactive \u2039 / \u203a carousel arrows, top-left photo counter (1 / N), mobile touch swipe on both the hero strip and fullscreen lightbox, and exact-index lightbox opening.",
+        "Fixed DextersAdapterV2.parse_detail_html (src/v2/portals/specialists.py) to extract bedrooms, bathrooms, and the Tenure: ... Shared Ownership: ... Rent: ... block (plus disguised_so_price_guard), re-fetched all 22 active Dexters shortlist flats (3 bedroom fixes, 1 disguised SO converted \u2014 including dx_flat-for-sale-in-bridle-mews-london-e1__288346), and added tests/test_39_dexters_so_parser.py.",
+        "Added python3 -m src.v2.cli scan-room-rents CLI command and optional scan-room-rents step in MULTIPORTAL_SWEEP (config/engine_config.json)."
+      ]
+    },
+    {
+      "version": "v3.0.0-preview",
+      "date": "2026-12-15",
+      "title": "Share to Buy\u2013Inspired Modern SPA Frontend & <5 ms Incremental Cache Patching",
+      "summary": "V3 Frontend SPA (web/ \u2192 docs/control_center_v3/, mounted side-by-side at http://127.0.0.1:8766/v3/):",
+      "tags": [
+        "UI",
+        "Finance",
+        "Vision",
+        "Portals",
+        "Infra"
+      ],
+      "tryRoute": "#/filters",
+      "hasBeforeAfter": false,
+      "screenshots": [],
+      "bullets": [
+        "V3 Frontend SPA (web/ \u2192 docs/control_center_v3/, mounted side-by-side at http://127.0.0.1:8766/v3/):",
+        "Built a React 18 + Vite 4 + TypeScript + Tailwind 3 + Leaflet SPA (128 KB gzipped JS, 13.3 KB gzipped CSS) with a light-first Share to Buy portal aesthetic + 1-click Dark Mode toggle, keeping V2 untouched at / and holding off cloud deployment until user review.",
+        "Responsive 3-Screen Explorer: Wide Desktop (\u2265 1280px) defaults to Split View (2-col photo cards + sticky Leaflet Map with OpenStreetMap tiles & Google Maps\u2013style Layers popover for Tube Lines, District Polygons, Pin Filters, and Admin Area Rules) + Split | Grid | Table switcher; Foldable (768px\u20131279px) shows full-width 2-col cards + Cards | Map | Table toggle + 2-row compact filter bar; Phone (< 768px) shows 1-col cards + Cards | Map toggle + slide-over Filters drawer.",
+        "Clean Photo Cards & Detail Page: 16:10 cards with inline 5-photo carousel (thumbs[]), #Rank \u00b7 Score, \u2605 / \u2715, monthly cashflow highlight, max 2\u20133 top alert pills + +N insights popover. Property Detail (#/property/:pid) features a 3-photo mosaic hero, keyboard lightbox, sticky right Costing & What-If sidebar, collapsed \"Read full description \u25be\", Google Maps mini-map, Building/PPD comps, Score Math, and Enquiry/Notes.",
+        "100% Secondary Page Parity: Ported Enquiries & Pipeline, Notifications & Jobs, Hard Filters, Rules & Diagnostics, and Vision Trainer (with Guest test_00 isolation).",
+        "Backend Speed & Data Upgrades (src/v2/backoffice_server.py, control_center_builder.py, detail_presenter.py, cloud_sync.py):",
+        "Added in-memory _patch_items_cache_entry for POST /api/decision, /api/enquiry, and /api/note (<5 ms cache patch instead of invalidating _MUTATION_EPOCH and forcing a ~10s rebuild).",
+        "Added thumbs (up to 5 deduplicated full-res card photos) to /api/items, plus identity.lat, identity.lon, and HTML-stripped property_specs.description_text to /api/property/ .",
+        "Verified 158 / 158 Python unit tests (tests/test_38_v3_frontend_and_cache_patch.py) + headless Chrome visual QA across Desktop (1440\u00d7900), Foldable (900\u00d7900), and Phone (390\u00d7844).",
+        "Added automated Playwright UI/E2E smoke suite (web/e2e/smoke.mjs, npm run test:e2e) covering V3 Desktop (1440\u00d7900), Foldable Cover (403\u00d7870) & Unfolded (900\u00d7900), and V2 Classic (1440\u00d7900), plus scripts/run_regression_watchdog.sh."
+      ]
+    },
+    {
+      "version": "v2.19.0",
+      "date": "2026-12-09",
+      "title": "Home-Buyer Intelligence Suite: Price Velocity, Hidden Diagnostics, Building SC/EWS1, HM Land Registry PPD & Apple Vision Floorplan OCR",
+      "summary": "Bugfix (2026-12-15 \u2014 src/v2/vision_classifier.py, src/v2/jobs.py, config/engine_config.json, tests/test_37_v2191_job_timeout_guard.py): Exported ONNX_MODEL_PATH and wired vision-embed-new to embed_shortlist_batch + co\u2026",
+      "tags": [
+        "UI",
+        "Finance",
+        "Vision",
+        "Portals",
+        "Fix",
+        "Infra"
+      ],
+      "tryRoute": "#/filters",
+      "hasBeforeAfter": false,
+      "screenshots": [
+        {
+          "src": "./assets/changelog/feat_v219_price_drops.jpg",
+          "alt": "Explorer Price Drops & Land Registry Badges"
+        },
+        {
+          "src": "./assets/changelog/feat_v219_diagnostics.jpg",
+          "alt": "Why Was This Flat Hidden? Diagnostic Lookup"
+        },
+        {
+          "src": "./assets/changelog/feat_v219_detail_velocity_ppd.jpg",
+          "alt": "Detail Price Velocity & HM Land Registry Sold Comps"
+        },
+        {
+          "src": "./assets/changelog/feat_v219_detail_building_ocr.jpg",
+          "alt": "Building SC/EWS1 & Apple Vision Floorplan OCR"
+        }
+      ],
+      "bullets": [
+        "Bugfix (2026-12-15 \u2014 src/v2/vision_classifier.py, src/v2/jobs.py, config/engine_config.json, tests/test_37_v2191_job_timeout_guard.py): Exported ONNX_MODEL_PATH and wired vision-embed-new to embed_shortlist_batch + conditional retrain_and_predict_all (fixing DAILY_RM_DELTA Step 4), and added full-MRO continue_on matching + transient network/DNS isolation (TransportError, TimeoutException, OSError, etc.) on MULTIPORTAL_SWEEP.",
+        "Feature (2026-12-14 \u2014 docs/control_center/index.html, docs/control_center/assets/js/explorer.js, main.js): Added bounded From / To custom date range pickers (2025-01-01 \u2013 2026-12-31) alongside the rolling Listing Activity Date presets, wired into filter chips, clearAllFilters(), and Saved Searches.",
+        "Feature (2026-12-14 \u2014 src/v2/building_intel.py, src/v2/discovery.py, src/v2/pipeline.py, src/v2/math_engine.py, src/v2/detail_presenter.py, docs/control_center/property.html): Added building-level service charge imputation from sibling flats in the same block (including REMOVED_STALE / SSTC_UNDER_OFFER siblings) with priority BUILDING_SIBLING_PER_SQM \u2192 BUILDING_SIBLING_SAME_BEDS \u2192 BUILDING_SIBLING_MEDIAN, wired into both Level-1 SERVICE_CHARGE_CAP filtering and evaluate_unit (sc_imputed_from_building=True without mutating raw extracted_facts_json), plus a \ud83c\udfe2 Building est. badge in the property detail page. Caught 51 missing-SC listings above the SC cap (including 96383397 Osprey Heights via sibling 95672730 at \u00a381.9/sqm) and imputed SC on 476 active units.",
+        "Bugfix (2026-12-14 \u2014 docs/control_center/assets/js/enquiries.js): Sorted the Enquiries tab by most recent activity (last_activity_at / latest note created_at descending, score as tie-breaker) instead of inheriting score order, and added a \ud83d\udd52 last-updated badge to each card.",
+        "Bugfix (2026-12-10 \u2014 src/v2/finance_core.py, src/v2/owner_rules.py): Updated SO_HA_AFFORDABILITY so Shared Ownership listings with stated_min_income_gbp > upper_gross_gbp (\u00a360,000) are hard-hidden (HIDE) instead of plateauing at a -4.5 point penalty.",
+        "Performance Fix (2026-12-10 \u2014 src/v2/detail_presenter.py, src/v2/building_intel.py, src/v2/diagnostics.py, src/v2/mobility.py, src/v2/storage.py): Scoped compute_building_intel_map, compute_price_velocity_map, and load_all_cached_routes_by_origin to single-listing queries on /api/property/ and added idx_portal_listings_owner_outcode + idx_listing_snapshots_owner_lid indexes, cutting detail page backend latency from ~4,000\u20134,300 ms down to <150 ms.",
+        "Config Update (2026-12-10 \u2014 config/engine_config.json): Raised min_lease_years_hard_exclude from 75 to 85 years to exclude short-lease / marriage-value traps (stb_711983, 94963812).",
+        "UI Enhancement (2026-12-12 \u2014 docs/control_center/property.html): Replaced the flat monthly KPI row in the detail page with a stacked vertical Monthly Cost Breakdown showing Mortgage + SO Rent + Service Charge/GR + >\u00a354k Income-Bump Tax = Total Monthly Cash Outflow, and included so_income_tax_monthly_gbp in the interactive What-If tester.",
+        "Price-Reduction Velocity & Quick Filter (src/v2/diagnostics.py, docs/control_center/):",
+        "Added compute_price_velocity_map (price_drop_gbp, price_drop_pct, days_on_market, motivated_seller, price_history) over listing_snapshots + portal_listings.",
+        "Added \ud83d\udcc9 Price Drops quick filter, Price Drop % sort, and \ud83d\udcc9 -X% / \u23f3 Xd + \ud83d\udcca \u00b1X% vs sold badges in Explorer.",
+        "\"Why Was This Flat Hidden?\" Diagnostic Lookup (src/v2/backoffice_server.py, 5. Hard Filters & Vault):"
+      ]
+    },
+    {
+      "version": "v2.18.0",
+      "date": "2026-12-09",
+      "title": "Frontend Modularisation, Compiled Tailwind CSS, Wire Slimming & Dead-Code Cleanup",
+      "summary": "*Native ES Module Split & Guest UI Polish (docs/control_center/index.html, docs/control_center/assets/js/.js):**",
+      "tags": [
+        "UI",
+        "Vision",
+        "Portals",
+        "Fix",
+        "Infra"
+      ],
+      "tryRoute": "#/notifications",
+      "hasBeforeAfter": false,
+      "screenshots": [
+        {
+          "src": "./assets/changelog/feat_v218_explorer_bar.jpg",
+          "alt": "Control Center Explorer Bar (Compiled Tailwind + ES Modules)"
+        }
+      ],
+      "bullets": [
+        "*Native ES Module Split & Guest UI Polish (docs/control_center/index.html, docs/control_center/assets/js/.js):**",
+        "Split index.html (3,750 \u2192 723 lines) into 8 zero-bundler native ES modules (state.js, explorer.js, map.js, vision.js, enquiries.js, hard_filters.js, notifications.js, main.js) with 100% window handler binding.",
+        "Hid btn-map-edit-prefs, map-pref-editor, panel-vision, and admin district buttons in Guest mode (cloud_bridge.js, map.js).",
+        "Precompiled Tailwind CSS & Server/Export Wiring (docs/control_center/assets/app.css, 30 KB):",
+        "Replaced cdn.tailwindcss.com JIT script in index.html and property.html with minified assets/app.css, and wired /assets/ serving & export in backoffice_server.py and cloud_sync.py.",
+        "*Payload Slimming (wire_schema=2) & Dead-Code Cleanup (tests/test_34_.py, 140 / 140 passing):**",
+        "Slimmed catalog/items.json on the live vault (2,954,851 B \u2192 1,930,655 B, -34.7% raw / -13.1% gzipped) with lossless hydration, unified PORTAL_META, and removed dead AdapterStubs & lease_length_tiers."
+      ]
+    },
+    {
+      "version": "v2.16.6",
+      "date": "2026-12-08",
+      "title": "2+ Bed & 2+ Bath Score Bonuses + Silent launchd Automation",
+      "summary": "Feature \u2014 Config-Driven Room Bonuses (config/engine_config.json, src/v2/score_assembly.py, src/v2/control_center_builder.py, src/v2/detail_presenter.py, src/v2/owner_rules.py):",
+      "tags": [
+        "UI",
+        "Finance",
+        "Portals",
+        "Fix",
+        "Infra"
+      ],
+      "tryRoute": "#/filters",
+      "hasBeforeAfter": false,
+      "screenshots": [
+        {
+          "src": "./assets/changelog/feat_v2166_map_tube_pins.jpg",
+          "alt": "London Map Tube Lines & Quick Pin Filters"
+        }
+      ],
+      "bullets": [
+        "Feature \u2014 Config-Driven Room Bonuses (config/engine_config.json, src/v2/score_assembly.py, src/v2/control_center_builder.py, src/v2/detail_presenter.py, src/v2/owner_rules.py):",
+        "Added scoring_preferences.room_bonuses (two_plus_bedrooms_pts: +3.0, two_plus_bathrooms_pts: +1.5, with detect_two_plus_bathrooms text fallback for \"en-suite\" + \"family/second bathroom\" listings like 14 Vivienne House) uniformly across Explorer, Detail, and OwnerRulesGate (124 / 124 unit tests passing).",
+        "Update (2026-12-09) \u2014 Realistic Scenario B Capital & Room Bonus Boost (config/engine_config.json, src/v2/score_assembly.py):",
+        "Updated buyer_financial_profile.scenario_b_gross_total_capital_gbp from \u00a382,000 to \u00a342,200 (\u00a314k UK cash + ~\u00a35.7k TR cash + ~\u00a322.5k half-proceeds of a 3M TL flat at 66.7 TL/GBP).",
+        "Fixed score_assembly.py reading scoring_preferences.room_bonuses instead of scoring_rules.room_bonuses, and increased room_bonuses to +4.0 pts (2+ bedrooms) and +2.5 pts (2+ bathrooms / en-suite), total +6.5 pts.",
+        "Added effective bathrooms & baths_band (2+ Baths / 1 Bath / Unstated) to control_center_builder.py & detail_presenter.py, plus sortable Baths \u2195 column, multi-select filter, and mobile card badge in docs/control_center/index.html.",
+        "Switched buyer_financial_profile to First-Time Buyer (0 other properties, retained_overseas_home_over_40k: false) and updated finance_core.py to apply First-Time Buyer SDLT relief (\u00a30 HRAD surcharge).",
+        "Separated family_overseas_portfolio_reference (father's 4 Turkish properties, 50% repatriable, 8%/yr retained growth, \u00a3124/mo half-share lost rent at 66.7 TL/GBP) from the buyer's legal UK First-Time Buyer status.",
+        "Added TIER_1_SUPER_STEAL (\ud83d\udd25 \u2264 1.2%) Gmail SMTP email digest notifications to mtufan.uk@gmail.com in src/v2/alerts.py and config/engine_config.json (PF_SMTP_USER / PF_SMTP_APP_PASSWORD).",
+        "Added declarative MAX_DEPOSIT_CAP (10% \u2264 \u00a326k, \u00a3260k share/price cap) and MIN_SCORE_CUTOFF (\u2265 65/100) owner rules in src/v2/owner_rules.py and config/engine_config.json (never_bypass_codes).",
+        "Zero-hardcode cleanup in src/v2/owner_rules.py & src/v2/finance_core.py, added Owner Hard Gate toggles (LEVEL 1.2B) to 5. Hard Filters & Vault, and shipped \u00d6neri A Explorer filter UX (compact Views strip, single-row filter bar with quick 2+ Baths & Rem. Rent presets, Active Filter Chips bar, and right-side Slide-Over More Filters drawer) in docs/control_center/index.html.",
+        "Added London Map Quick Pin Filters (\ud83d\udec1 2+2 SO, \ud83d\udd25 Rent \u2264 1.6%, \u2605 Favourites) and toggleable \ud83d\ude87 Tube Lines overlay (Jubilee, Metropolitan, Northern, Elizabeth, Victoria, Central) in docs/control_center/index.html."
+      ]
+    },
+    {
+      "version": "v2.16.5",
+      "date": "2026-12-07",
+      "title": "Dedicated 6. \ud83d\udd14 Notifications & Jobs Page",
+      "summary": "Scheduled Automations Dashboard & Run Reports (src/v2/jobs.py, src/v2/backoffice_server.py, src/v2/cloud_sync.py):",
+      "tags": [
+        "UI",
+        "Finance",
+        "Fix",
+        "Infra"
+      ],
+      "tryRoute": "#/notifications",
+      "hasBeforeAfter": false,
+      "screenshots": [
+        {
+          "src": "./assets/changelog/feat_v2165_notifications.jpg",
+          "alt": "Notifications & Scheduled Automations Dashboard"
+        }
+      ],
+      "bullets": [
+        "Scheduled Automations Dashboard & Run Reports (src/v2/jobs.py, src/v2/backoffice_server.py, src/v2/cloud_sync.py):",
+        "Added build_jobs_status_payload + GET /api/jobs/status + Admin-only job_status in admin/owner_overlay.json.gz (hidden from guest users).",
+        "Upgraded the \ud83d\udd14 inbox into 6. \ud83d\udd14 Notifications & Jobs showing all 5 scheduled automations (OK / PARTIAL / FAILED / OVERDUE / NEVER_RAN), Low-Rent SO (< 2.0%) alerts feed, and latest 30 job_runs reports (121 / 121 tests).",
+        "Added automatic 1-hour Supabase JWT expiry refresh (authenticate(force=True) retry on 401) so long sync-cloud jobs never abort mid-upload (122 / 122 tests)."
+      ]
+    },
+    {
+      "version": "v2.16.4",
+      "date": "2026-12-07",
+      "title": "Unified Low-Rent Shared Ownership (< 2.0%) Alert Engine & Admin \ud83d\udd14 Inbox",
+      "summary": "Feature \u2014 Stateful Low-Rent SO Alert Engine (src/v2/alerts.py, src/v2/storage.py, src/v2/jobs.py, src/v2/cli.py, config/engine_config.json):",
+      "tags": [
+        "UI",
+        "Finance",
+        "Portals",
+        "Fix",
+        "Infra"
+      ],
+      "tryRoute": "#/notifications",
+      "hasBeforeAfter": false,
+      "screenshots": [],
+      "bullets": [
+        "Feature \u2014 Stateful Low-Rent SO Alert Engine (src/v2/alerts.py, src/v2/storage.py, src/v2/jobs.py, src/v2/cli.py, config/engine_config.json):",
+        "Implemented the /grill-me locked 3-tier watcher (\ud83d\udd25 \u2264 1.2%, \u2b50 \u2264 1.6%, \u26a1 < 2.0%, min 0.4%) over existing daily feeds (DAILY_RM_DELTA, DAILY_STB_LOW_RENT, MULTIPORTAL_SWEEP) plus check-low-rent-alerts CLI.",
+        "Added low_rent_so_alerts + web_alerts SQLite tables: silently seeds the initial < 2.0% baseline on first run, emits unread web_alerts on new arrivals, price drops (\u2265 \u00a35k or \u2265 3%), tier upgrades, and PARTIAL/FAILED job warnings, and supports optional \ud83d\udd25 \u2264 1.2% webhook dispatch (instant_webhook_enabled: false by default).",
+        "Cloud Sync, Local API & \ud83d\udd14 Inbox UI (supabase/migrations/20261207000008_v2164_low_rent_alerts.sql, src/v2/cloud_sync.py, src/v2/backoffice_server.py, docs/control_center/index.html, docs/control_center/cloud_bridge.js):",
+        "Added Admin-only public.pf_web_alerts (000008 with FORCE ROW LEVEL SECURITY), two-way read-state sync in cloud_sync.py, GET /api/alerts + POST /api/alerts/read in backoffice_server.py, and the \ud83d\udd14 unread-badge inbox modal in Control Center (hidden for guest, 120 / 120 unit tests passing)."
+      ]
+    },
+    {
+      "version": "v2.16.3",
+      "date": "2026-12-06",
+      "title": "Server Performance, Legacy Vault Hygiene, Area Validation, Budget Scan Caps & Password Modal",
+      "summary": "Performance \u2014 Once-Per-Process SQLite Schema Init & Non-Blocking Detail Refresh (P2-8, P2-9: src/v2/storage.py, src/v2/detail_presenter.py, src/v2/backoffice_server.py):",
+      "tags": [
+        "UI",
+        "Finance",
+        "Vision",
+        "Portals",
+        "Fix",
+        "Infra"
+      ],
+      "tryRoute": "#/",
+      "hasBeforeAfter": false,
+      "screenshots": [],
+      "bullets": [
+        "Performance \u2014 Once-Per-Process SQLite Schema Init & Non-Blocking Detail Refresh (P2-8, P2-9: src/v2/storage.py, src/v2/detail_presenter.py, src/v2/backoffice_server.py):",
+        "Gated LocalV2SQLiteRepository._init_schema() behind a thread-safe per-process (abs_path, st_ino, st_dev) cache (_INITIALIZED_DB_KEYS, with reset_schema_init_cache() for tests), eliminating 23 CREATE TABLE/INDEX/TRIGGER DDL checks per HTTP request.",
+        "Made GET /api/property/ return immediately from SQLite (lazy_fetch_media=False), offloading stale >12h liveness and missing Rightmove photo fetches to a deduplicated daemon thread (queue_background_property_refresh) + explicit POST /api/property/ /refresh, and added _VISION_RETRAIN_LOCK coalescing on POST /api/vision/retrain.",
+        "Vault Hygiene & Validation (P2-10: src/v2/area_manager.py, src/v2/intelligence.py, src/v2/pipeline.py, src/v2/control_center_builder.py):",
+        "Deduplicated build_area_stats_payload by cu.unit_status = 'ACTIVE' and excluded REJECTED decisions from district visible counts so Map counts match Explorer; validated apply_area_action outcodes against VALID_LONDON_OUTCODES and rule_id types against expected AREA_EXCLUDE/AREA_FLEX.",
+        "Enforced VALID_DECISION_STATUSES in PreferenceAndContextService.set_owner_decision, added clean_legacy_owner_state() (migrated 116 EXCLUDED_AGE_RESTRICTED rows out of owner_decisions, deactivated 1 legacy owner_location_rules row, reset 6 SUPPRESSED_BY_OWNER_PREFERENCE rows \u2192 0 remaining; 8,966 active shortlist listings), and updated portal_short (NHG_LATIMER added, KEAZE removed).",
+        "Finance, 25y vs 35y Labels & Password Modal (P2-1, P2-2, P2-6: src/v2/finance_core.py, src/v2/math_engine.py, docs/control_center/property.html, docs/control_center/cloud_bridge.js):",
+        "Added derive_max_scan_price_by_beds(config) inverting calculate_mortgage_amortisation + \u00a375/mo min SC against BUDGET_BY_BEDS, clarified Your 25y Monthly Outflow vs HA 35y Affordability Stress Test on Shared Ownership detail pages, and replaced window.prompt() password change with openChangePasswordModal() ( ).",
+        "Added tests/test_30_v2163_perf_hygiene_and_ux.py (115 / 115 unit tests passing).",
+        "Ad-hoc Hotfix & /browser QA (docs/control_center/cloud_bridge.js, tests/test_v2_cloud_web_app.py, mtufan/property-finder-web):",
+        "Fixed unescaped backticks in cloud_bridge.js:475 (modal.innerHTML template literal agent-commands list placeholder) that caused Uncaught SyntaxError: Unexpected identifier 'agent', added test_cloud_bridge_js_valid_syntax (node --check), re-exported dist/web, and deployed d05222b to mtufan/property-finder-web (116 / 116 unit tests passing).",
+        "Completed Desktop (1440\u00d7900), Mobile (390\u00d7844), Admin, and Guest /browser QA on https://mtufan.github.io/property-finder-web/: 0 JS console errors, 0 failed requests, Map \u2192 Explorer E1 filter working, Detail KPIs & What-If math accurate, 0 admin/* fetches in Guest mode, and 0 forbidden private owner strings leaked."
+      ]
+    },
+    {
+      "version": "v2.16.2",
+      "date": "2026-12-06",
+      "title": "Continuous SO Income-Bump Tax Cost (> \u00a354k), 267-Flat Enrichment & Static Web Deploy",
+      "summary": "Feature \u2014 Continuous Shared Ownership Income-Bump Tax Cost (> \u00a354k) (src/v2/finance_core.py, src/v2/owner_rules.py, src/v2/control_center_builder.py, src/v2/detail_presenter.py, src/v2/cloud_sync.py, config/engine_con\u2026",
+      "tags": [
+        "UI",
+        "Finance",
+        "Portals",
+        "Fix",
+        "Infra"
+      ],
+      "tryRoute": "#/",
+      "hasBeforeAfter": false,
+      "screenshots": [
+        {
+          "src": "./assets/changelog/feat_v2157_whatif_mortgage.jpg",
+          "alt": "Property Detail Mortgage Breakdown & What-If Sliders"
+        }
+      ],
+      "bullets": [
+        "Feature \u2014 Continuous Shared Ownership Income-Bump Tax Cost (> \u00a354k) (src/v2/finance_core.py, src/v2/owner_rules.py, src/v2/control_center_builder.py, src/v2/detail_presenter.py, src/v2/cloud_sync.py, config/engine_config.json):",
+        "Implemented the /grill-me locked Shared Ownership income-bump rule (100% open-market flats untouched): computes required_gross_gbp = max(stated_min_income_gbp, exact_ha_45pct_required_gross(deposit=\u00a322.5k)) and adds extra_tax_monthly_gbp = max(0, required_gross_gbp - 54000) * 0.42 / 12 (\u00a335/mo per \u00a31k above \u00a354k) into effective monthly outflow (monthly_cost, total_monthly_cash_outflow_gbp, and BUDGET_BY_BEDS evaluation), surfacing a SO_INCOME_BUMP_TAX critical clause on the Detail page.",
+        "Replaced heavy -3.5 / -9.0 / -10.5 SO_HA_AFFORDABILITY_CAP bucket penalties and -8.0 @ \u00a360k min_income_req_anchors with the gentler continuous stretch_penalty_anchors (\u00a352k: 0.0, \u00a354k: -1.0, \u00a360k: -4.5), while keeping the \u00a360k / \u00a335k deposit ceiling (\u00a31,701/mo).",
+        "Stripped so_income_tax_monthly_gbp, so_required_gross_gbp, and SO_INCOME_BUMP_TAX completely from guest catalog/* while preserving them in admin/owner_overlay.json.gz (tests/test_29_v2162_so_income_tax_bump.py, 110 / 110 tests passing).",
+        "Enrichment & Cloud Deploy:",
+        "Pulled 1 new decision + 3 notes from Cloud (sync-cloud --pull-only), enriched 267 / 267 QUEUED_FOR_DETAIL listings (0 errors, 0 remaining queued), ran apply-config (8,961 active deduplicated shortlist listings), restarted local Control Center on http://127.0.0.1:8766/, and deployed dist/web to mtufan/property-finder-web (def5060).",
+        "Cloud Cutover Completed (2026-12-07): Applied 000006 + 000007 on Supabase ilknoapnsnnqtvchzelb and ran python3 -m src.v2.cli sync-cloud --force-all-shards (8,966 shortlist listings, 69 catalog/ + 2 admin/ objects = 20.69 MB, 70 legacy root objects purged).",
+        "Property Detail Mortgage KPIs & Interactive What-If Tester (v2.15.7 / v2.16.2):",
+        "Exposed verified principal_gbp, monthly_so_rent_gbp, monthly_service_charge_and_ground_rent_gbp, and explicit \u00a30 SDLT / HRAD cash math on property.html so What-If sliders match total_monthly_cash_outflow_gbp within < \u00a30.05."
+      ]
+    },
+    {
+      "version": "v2.16.1",
+      "date": "2026-12-06",
+      "title": "10-Portal Polite Liveness, 220m TfL Neighbour Reuse & Anti-Bot Scan Checkpointing",
+      "summary": "Feature \u2014 10-Portal Liveness, Anti-Bot Challenge Guard & Per-Portal Circuit Breaker (P1-8: src/v2/liveness.py, src/v2/cli.py):",
+      "tags": [
+        "UI",
+        "Finance",
+        "Portals",
+        "Fix",
+        "Infra"
+      ],
+      "tryRoute": "#/",
+      "hasBeforeAfter": false,
+      "screenshots": [],
+      "bullets": [
+        "Feature \u2014 10-Portal Liveness, Anti-Bot Challenge Guard & Per-Portal Circuit Breaker (P1-8: src/v2/liveness.py, src/v2/cli.py):",
+        "Expanded sweep-liveness from 2 portals to all 10 portals (RIGHTMOVE, SHARE_TO_BUY, ONTHEMARKET, FOXTONS, DEXTERS, JITTY, PURPLEBRICKS, LQ_HOMES, THEHOUSESHOP, NHG_LATIMER), ranked by COALESCE(cfs.final_score_100, pe.confidence_adjusted_score_100) DESC.",
+        "Guarded every liveness check with check_antibot_challenge and required window.PAGE_MODEL on Rightmove HTTP 200, returning BLOCKED_ANTIBOT without stamping liveness_verified_at on challenge/interstitial pages.",
+        "Lowered default concurrency to workers=6 (<=2 concurrent requests per portal host via Semaphore), added 0.25\u20130.65s jitter, and added an 8-consecutive-block per-portal circuit breaker (tripped_portals).",
+        "Feature \u2014 220m TfL Exact-Neighbour Reuse, Generation Fallback & shortlist-missing (P2-3: src/v2/mobility.py, src/v2/control_center_builder.py, src/v2/detail_presenter.py, src/v2/owner_rules.py, src/v2/pipeline.py, src/v2/backoffice_server.py):",
+        "Added O(1) spatial grid indexing (220m haversine radius) over LISTING_EXACT cached routes so cross-portal dedup survivors and sibling new-build plots automatically inherit exact door-to-door TfL commutes.",
+        "Added reference_date generation fallback in load_all_cached_routes_by_origin(), added route-seed --scope shortlist-missing (skipping already-routed and ).",
+        "Feature \u2014 Page-by-Page Anti-Bot Scan Checkpointing (P2-11: src/v2/pipeline.py, src/v2/discovery.py, src/v2/portals/):",
+        "Added on_page_cards page-level persistence across paginated multi-portal scanners (ONTHEMARKET, FOXTONS, PURPLEBRICKS, DEXTERS, JITTY) and BLOCKED_PARTIAL run recording (resume_cursor_json = {\"next_page\": K}) in discovery_runs so hitting an anti-bot challenge on page K preserves all cards observed on pages 1..K-1 (108 / 108 unit tests passing in tests/test_28_v2161_liveness_mobility_checkpoint.py)."
+      ]
+    },
+    {
+      "version": "v2.16.0",
+      "date": "2026-12-06",
+      "title": "Data Quality, Parsers, Multi-Portal Repair, Vision Softening & Unified Score Assembly",
+      "summary": "Bugfix \u2014 lease == 0 Sentinel & All 11 Parser + Floor-Tier Fixes (P0-4, P1-1, P1-2: src/v2/adapters.py, src/v2/discovery.py):",
+      "tags": [
+        "UI",
+        "Finance",
+        "Vision",
+        "Portals",
+        "Fix",
+        "Infra"
+      ],
+      "tryRoute": "#/enquiries",
+      "hasBeforeAfter": false,
+      "screenshots": [],
+      "bullets": [
+        "Bugfix \u2014 lease == 0 Sentinel & All 11 Parser + Floor-Tier Fixes (P0-4, P1-1, P1-2: src/v2/adapters.py, src/v2/discovery.py):",
+        "Normalized yearsRemainingOnLease = 1.0 else None) across RightmoveAdapterV2, ShareToBuyAdapterV2, PurplebricksAdapterV2, classify_listing_terms, and discovery.py (1,062 lease_zero vault rows repaired \u2192 0; EXCLUDED_SHORT_LEASE dropped 951 \u2192 163).",
+        "Expanded extract_min_income_requirement_gbp (_INC_AMT supporting uncomma'd \u00a3 55256, 'guidance income of \u00a3\u2026', 'Guidance household income = \u00a3\u2026', 'Required Income*: \u00a3\u2026', 'Household Income from approximately \u00a3\u2026', investor-yield & m.end()+30 max-cap span guards) and extract_max_income_cap_gbp ('\u2026 or less' / '\u2026 or under', including 'Combined income of \u00a3\u2026 or under').",
+        "Fixed service-charge period suffixes (\u00a3650 per annum stays \u00a3650/yr), Share to Buy budget-serviceFee annual-in-monthly values (950 \u00a3600/mo), \"125 year lease from 1 January 2010\" start-year subtraction, negated/historical auction false positives (EXCLUDED_AUCTION dropped 764 \u2192 312), unstructured SO is_cash_buyers_only, \"not in need of modernisation\" negation + \"would benefit from modernisation\", \"studio-style\" negative lookahead, and word-bounded detect_has_lift_text (\\blifts?\\b).",
+        "Updated detect_floor_tier (P1-2) to scrub communal/ancillary lower-ground/basement clauses (gym, pool, bike store, parking, concierge) and drop \"sunken terrace\" while catching genuine \"split-level ground & lower ground\" conversions (EXCLUDED_SUB_FIRST_FLOOR dropped 3,492 \u2192 2,481 combined with Vision softening).",
+        "Bugfix \u2014 Multi-Portal Repair, VALID_LONDON_OUTCODES, Re-Observation State & Offline Vault Backfill (P1-9, P1-10: src/v2/portals/, src/v2/pipeline.py, src/v2/discovery.py):",
+        "Loaded VALID_LONDON_OUTCODES (config/london_outcodes.json \u222a 324 GeoJSON districts + nearest-centroid coordinate fallback) in src/v2/portals/base.py so HTML tokens (H2, Q6J) never leak as outcodes; restored 134 falsely REMOVED_STALE Jitty flats and repaired 138 invalid outcodes offline in repair_vault_data_anomalies().",
+        "Added supported_channels + fallback_outcode across all 10 portal adapters, fixed Foxtons SC range parsing (_parse_first_gbp), fixed Dexters JSON-LD offers.price, added real HTTP HTML detail fetching to TheHouseShopAdapterV2, stopped LQHomesAdapterV2 / TheHouseShopAdapterV2 / HADirectAdapterV2 from fabricating 1st floor, has_lift=True, BALCONY, and 990yr lease (191 unit specs repaired), and preserved EXCLUDED_BY_OWNER_RULE, DEDUP_MERGED_SECONDARY, and BYPASSED_RULE:% on index-card re-observation.",
+        "Feature \u2014 Declarative vision_soft_rules, Calibration & CDN SSRF Guard (P1-3: src/v2/vision_rules.py, src/v2/vision_classifier.py, config/engine_config.json):",
+        "Added discovery_machine_rules.vision_soft_rules (SUNKEN_BASEMENT, INSIDE_UGLY, TINY_KITCHEN, WINDOWLESS in linear PENALTY mode with Explorer/Detail badges; EX_COUNCIL in HIDE mode at 0.85; manual human tags always hard-hide via *_VISION codes and KEEP_GOOD_BUILDING whitelists).",
+        "Hardened _fetch_image_tensor (Image.MAX_IMAGE_PIXELS = 25_000_000 + https:// allowlisted property CDN hosts only), removed 0.88/0.90/0.92 zero-shot floors, switched to 0.65 top1 + 0.35 top2 pooling and < 8 positive-sample centroid cap, fixed record_human_label to use live all_prompt_vecs, and rewrote fast_sync_vision_filter_states to restore legacy Vision hides cleanly without un-hiding text exclusions or corrupting BYPASSED_RULE: / RULE: / DEDUP:*.",
+        "Bugfix \u2014 Transitive Dedup Chains, Unified score_assembly.py, Non-UK Resident SDLT & limit_overrides (P1-4, P1-6: src/v2/dedup.py, src/v2/score_assembly.py, src/v2/finance_core.py, src/v2/math_engine.py, src/v2/mobility.py, src/v2/owner_rules.py, src/v2/control_center_builder.py, src/v2/detail_presenter.py, src/v2/cloud_sync.py):"
+      ]
+    },
+    {
+      "version": "v2.15.7",
+      "date": "2026-12-06",
+      "title": "Security Hardening, Catalog/Admin Bundle Isolation, Detail-Math Hotfix & Single-Runner Job Orchestrator",
+      "summary": "Security \u2014 Local HTTP Server Lockdown (P0-1: src/v2/backoffice_server.py, src/v2/intelligence.py, src/v2/cli.py, .dockerignore):",
+      "tags": [
+        "UI",
+        "Finance",
+        "Portals",
+        "Fix",
+        "Infra"
+      ],
+      "tryRoute": "#/notifications",
+      "hasBeforeAfter": false,
+      "screenshots": [],
+      "bullets": [
+        "Security \u2014 Local HTTP Server Lockdown (P0-1: src/v2/backoffice_server.py, src/v2/intelligence.py, src/v2/cli.py, .dockerignore):",
+        "Replaced SimpleHTTPRequestHandler repo-root serving with BaseHTTPRequestHandler and an explicit static route allowlist (/, /index.html, /property, /property.html, /cloud_bridge.js, /so_low_rent_guide.html, plus validated /assets/.js|.css inside docs/control_center/) \u2014 /.env, /data/, and /src/ now return 404.",
+        "Removed wildcard Access-Control-Allow-Origin: * (405 on OPTIONS), enforced Host allowlist (127.0.0.1, localhost, [::1] \u2192 403), Content-Type: application/json (415), Sec-Fetch-Site (403 on cross-site), conditional Origin/Referer validation (403 on browser cross-origin while keeping headerless local curl working), 8 MB Content-Length cap (413), non-loopback PF_WEB_PASSWORD requirement, 423 Locked when .pf_writer.lock is held, and pid-keyed GET /api/enquiries.",
+        "Security & Cloud Sync \u2014 catalog/ vs admin/ Bundle Split & Migration 000007 (P0-2, P1-5: supabase/migrations/20261207000007_v2157_bundle_scopes.sql, src/v2/cloud_sync.py, docs/control_center/cloud_bridge.js):",
+        "Split pf-web-bundles into catalog/ (strictly sanitized items.json.gz, areas.json.gz, map.json.gz, config.json.gz, details/shard_00..63.json.gz with zero owner notes, enquiries, N12 8HS/NW1 7DB postcodes, Turkey portfolio/Scenario B2 cash, S106 income tiers, or \u00a335k deposit caps) and admin/ (owner_overlay.json.gz, config_full.json.gz, manifest.json) enforced by folder-scoped Storage RLS in 20261207000007_v2157_bundle_scopes.sql, deleting legacy root bundle objects on push.",
+        "Hardened pf-viewing-photos (5 MB size cap + image/jpeg|png|webp MIME allowlist), added FORCE ROW LEVEL SECURITY on all 8 v2.* backup tables (000004), widened pf_web_decisions.decision_status CHECK to 5 states, and added NOT VALID + VALIDATE CONSTRAINT length bounds on cloud text columns.",
+        "Switched cloud_bridge.js to pf_cloud_cache_v2 (clearing v1/v2 IndexedDB + memory caches on sign-out), fail-closed loadUserRole, guest admin-panel hiding, fixed pf_v212_saved_searches / pf_v25_default_soft_filters sync keys (including empty-list clears), added {owner_rules} + CONFIG_CHANGE/RUN_SCAN/ROUTE_SEED_PID structured command execution (PENDING -> RUNNING -> DONE/FAILED), conditional timestamp push + UNREVIEWED propagation, and vault_state_hash fast skip.",
+        "Bugfix \u2014 Detail Page Mortgage KPIs & What-If Calculator (P0-6: src/v2/finance_core.py, src/v2/detail_presenter.py, src/v2/control_center_builder.py):",
+        "Exposed principal_gbp, year1_interest_gbp, year1_principal_repaid_gbp, monthly_so_rent_gbp, and monthly_service_charge_and_ground_rent_gbp in finance_core.py and wired trace-input fallbacks (loan_gbp, deposit_gbp, LTV-tiered annual_interest_rate_pct, service_charge_data_status, scenario_b2_other_homes_retained_sdlt_gbp, target_deposit_gbp=35000.0, dynamic baseline_label, and canonical_unit_id) in detail_presenter.py so Mortgage KPIs and the interactive What-If Calculator match total_monthly_cash_outflow_gbp within < \u00a30.05.",
+        "Automation \u2014 Single-Runner run-job Orchestrator & Chunked Writes (P0-3: src/v2/jobs.py, src/v2/storage.py, src/v2/discovery.py, src/v2/liveness.py, config/engine_config.json):",
+        "Added python3 -m src.v2.cli run-job [--dry-run] [--force] (DAILY_RM_DELTA, DAILY_STB_LOW_RENT, MULTIPORTAL_SWEEP, WEEKLY_LIVENESS, CLOUD_QUEUE_SYNC) with enrich-queued wired into every scan manifest, exclusive POSIX fcntl.flock (WriterLock with dead-PID recovery), job_runs SQLite audit table (24 tables total), JSONL logs (data/logs/jobs/), exit codes 0/2/1/75, agent-commands (list|claim|complete), 500-row chunked commits in refilter_observations, and post-HTTP 250-row batch commits in sweep_shortlist_liveness.",
+        "Frontend & Test Isolation (P1-7, P1-11, P2-12: docs/control_center/property.html, docs/control_center/index.html, src/v2/__init__.py, src/v2/config_loader.py, tests/):"
+      ]
+    },
+    {
+      "version": "v2.15.6",
+      "date": "2026-12-06",
+      "title": "Admin & Guest Roles for Cloud Web App",
+      "summary": "Security & Multi-User Sharing (supabase/migrations/20261206000006_v215_6_admin_guest_roles.sql, docs/control_center/cloud_bridge.js):",
+      "tags": [
+        "UI",
+        "Fix",
+        "Infra"
+      ],
+      "tryRoute": "#/enquiries",
+      "hasBeforeAfter": false,
+      "screenshots": [],
+      "bullets": [
+        "Security & Multi-User Sharing (supabase/migrations/20261206000006_v215_6_admin_guest_roles.sql, docs/control_center/cloud_bridge.js):",
+        "Added role text NOT NULL DEFAULT 'guest' CHECK (role IN ('admin', 'guest')) to public.pf_web_allowed_owners (defaulting existing owner(s) to 'admin' and future invited users to 'guest').",
+        "Locked pf_web_agent_commands and write access (INSERT, UPDATE, DELETE) on pf-web-bundles Storage objects to admin users only, and isolated pf-viewing-photos Storage objects by (storage.foldername(name))[1] = auth.uid()::text.",
+        "Updated cloud_bridge.js to load the signed-in user's role from pf_web_allowed_owners, reject non-whitelisted accounts on login, display an ADMIN / GUEST badge, hide \ud83e\udd16 Ask Mac Agent and block /api/owner-rules / /api/config mutations for guests, and reset baked-in owner decisions/enquiries/notes so guests start from a clean slate (79 / 79 tests passing)."
+      ]
+    },
+    {
+      "version": "v2.15.5",
+      "date": "2026-12-05",
+      "title": "Fix Hide Disapproved Cloud Sync Status Mismatch",
+      "summary": "Bugfix \u2014 docs/control_center/cloud_bridge.js & docs/control_center/index.html:",
+      "tags": [
+        "UI",
+        "Fix",
+        "Infra"
+      ],
+      "tryRoute": "#/enquiries",
+      "hasBeforeAfter": false,
+      "screenshots": [],
+      "bullets": [
+        "Bugfix \u2014 docs/control_center/cloud_bridge.js & docs/control_center/index.html:",
+        "Normalized cloud-merged REJECTED decisions to status_kind = 'MANUALLY_REMOVED' (\u2715 Manually Removed) and prevented enquiry stage labels from overwriting rejected items, matching control_center_builder.py.",
+        "Made isRem and sibling checks in index.html accept both MANUALLY_REMOVED and REJECTED, and deployed to mtufan/property-finder-web."
+      ]
+    },
+    {
+      "version": "v2.15.4",
+      "date": "2026-12-04",
+      "title": "Quick Date Window Dropdown Filter",
+      "summary": "UI \u2014 \ud83d\udcc5 Date Window Filter (docs/control_center/index.html):",
+      "tags": [
+        "UI",
+        "Finance"
+      ],
+      "tryRoute": "#/",
+      "hasBeforeAfter": false,
+      "screenshots": [],
+      "bullets": [
+        "UI \u2014 \ud83d\udcc5 Date Window Filter (docs/control_center/index.html):",
+        "Added in the top toolbar (Any, Last 24 hours, 2 days, 3 days, 7 days, 14 days, 30 days, 3 months, 6 months, and \ud83d\udcc9 Price Reduced only), matching against latest listing activity (Added or Price Reduced).",
+        "Wired into clearAllFilters(), Saved Searches (captureCurrentSoftFilterState / applySoftFilterState), and deployed to GitHub Pages (mtufan/property-finder-web)."
+      ]
+    },
+    {
+      "version": "v2.15.3",
+      "date": "2026-12-04",
+      "title": "Fix Disguised Studio False Positives",
+      "summary": "Bugfix \u2014 _STUDIO_REGEX (src/v2/adapters.py):",
+      "tags": [
+        "UI",
+        "Fix",
+        "Infra"
+      ],
+      "tryRoute": "#/",
+      "hasBeforeAfter": false,
+      "screenshots": [],
+      "bullets": [
+        "Bugfix \u2014 _STUDIO_REGEX (src/v2/adapters.py):",
+        "Added negative lookahead (?!\\s(?:,|/|&|and)\\s(?:1|one|2|two)\\b) on adjective + studio so multi-unit development boilerplate (\"spacious studio, 1 & 2-bedroom apartments\", e.g. #stb_787188, #stb_787189) is no longer flagged as a disguised studio.",
+        "Removed overly broad standalone \"bedroom area\" and \"sleeping space\" phrases (fixing false positives on #stb_787642, #stb_772800, and 15 other 1-bed flats) while keeping genuine studio/alcove/pull-down-bed cues (78 / 78 tests passing)."
+      ]
+    },
+    {
+      "version": "v2.15.2",
+      "date": "2026-12-04",
+      "title": "Declarative Shared Ownership HA 45% Affordability Rule",
+      "summary": "Feature \u2014 SO_HA_AFFORDABILITY Owner Rule (config/engine_config.json, src/v2/owner_rules.py):",
+      "tags": [
+        "UI",
+        "Finance"
+      ],
+      "tryRoute": "#/filters",
+      "hasBeforeAfter": false,
+      "screenshots": [],
+      "bullets": [
+        "Feature \u2014 SO_HA_AFFORDABILITY Owner Rule (config/engine_config.json, src/v2/owner_rules.py):",
+        "Added SO_HA_AFFORDABILITY_CAP (Shared Ownership only; 100% flats untouched): recomputes 35-year 5% mortgage + SO rent + service charge with max \u00a335k deposit (\u00a31,701/mo upper limit = 45% of \u00a360k net pay), moving normal \u2265 2.5% SO flats over the limit to EXCLUDED_BY_OWNER_RULE (RULE:SO_HA_AFFORDABILITY_CAP) while keeping < 2.5% low-rent SO gems visible via BYPASSED_RULE:SO_HA_AFFORDABILITY_CAP.",
+        "Applies smooth reality stretch penalties using a realistic \u00a322.5k deposit against \u00a352k (\u00a31,527/mo, 0 pts), \u00a356k (\u00a31,614/mo, up to -3.5 pts), and \u00a360k (\u00a31,701/mo, up to -9.0 pts / -10.5 pts if requiring \u00a325k\u2013\u00a335k deposit) (77 / 77 tests passing)."
+      ]
+    },
+    {
+      "version": "v2.15.1",
+      "date": "2026-12-04",
+      "title": "Low-Rent Shared Ownership (< 2.5%) Hard-Filter Bypass & 1-Click Reason Filter",
+      "summary": "Feature \u2014 Declarative Low-Rent SO Bypass (config/engine_config.json, src/v2/discovery.py, src/v2/owner_rules.py, src/v2/pipeline.py):",
+      "tags": [
+        "UI",
+        "Finance",
+        "Infra"
+      ],
+      "tryRoute": "#/filters",
+      "hasBeforeAfter": false,
+      "screenshots": [],
+      "bullets": [
+        "Feature \u2014 Declarative Low-Rent SO Bypass (config/engine_config.json, src/v2/discovery.py, src/v2/owner_rules.py, src/v2/pipeline.py):",
+        "Added discovery_machine_rules.low_rent_so_bypass (0.4% <= Rem. Rent < 2.5%, never_bypass_codes: [\"EXCLUDED_SSTC_OR_OFF_MARKET\"]) so live verified low-rent Shared Ownership opportunities bypass hard filters & owner rules while preserving their exact original exclusion code (EXCLUDED_SHORT_LEASE, EXCLUDED_SUB_FIRST_FLOOR, EXCLUDED_ABOVE_SERVICE_CHARGE_CAP, RULE:MONTHLY_BUDGET, etc.).",
+        "UI \u2014 1-Click Hide Toggle, Multi-Select Bypass Reason Filter & Badges (src/v2/control_center_builder.py, docs/control_center/index.html):",
+        "Added \ud83d\udd13 Hide Low-Rent Exceptions 1-click checkbox, \u26a1 Bypass: All \u25be Include/Exclude multi-select filter, and amber \ud83d\udd13 Bypass: badges on desktop rows and mobile cards, synced to Supabase Cloud & GitHub Pages (76 / 76 tests passing)."
+      ]
+    },
+    {
+      "version": "v2.15.0",
+      "date": "2026-12-04",
+      "title": "24/7 Cloud & Mobile Web App (Supabase Auth, Sharded Storage & 2-Way Sync)",
+      "summary": "Feature \u2014 24/7 Password-Protected Cloud Web App (supabase/migrations/20261204000005_v215_cloud_web_app.sql, docs/control_center/cloud_bridge.js):",
+      "tags": [
+        "UI",
+        "Portals",
+        "Fix",
+        "Infra"
+      ],
+      "tryRoute": "#/enquiries",
+      "hasBeforeAfter": false,
+      "screenshots": [
+        {
+          "src": "./assets/changelog/feat_v2150_mobile_card.jpg",
+          "alt": "Mobile Viewing Cards UI (390px)"
+        }
+      ],
+      "bullets": [
+        "Feature \u2014 24/7 Password-Protected Cloud Web App (supabase/migrations/20261204000005_v215_cloud_web_app.sql, docs/control_center/cloud_bridge.js):",
+        "Added 7 strictly additive public.pf_web_* tables (pf_web_allowed_owners, pf_web_decisions, pf_web_enquiries, pf_web_notes, pf_web_viewing_photos, pf_web_user_prefs, pf_web_agent_commands) with FORCE ROW LEVEL SECURITY (TO authenticated + pf_web_allowed_owners) and 2 private Storage buckets (pf-web-bundles, pf-viewing-photos).",
+        "Built cloud_bridge.js (@supabase/supabase-js@2.120.0) with Email+Password login overlay, IndexedDB SHA-256 gzip bundle cache, 64-shard FNV-1a detail loading, live decision/enquiry/note writes, Saved Search & Default Filter cloud sync, and an Ask Mac Agent command queue (0 changes to local 127.0.0.1:8766 mode).",
+        "Feature \u2014 Mobile Viewing Card UI & Phone Camera Photo Uploads (docs/control_center/index.html, docs/control_center/property.html):",
+        "Added responsive < 768px mobile card layout + quick search/score/commute filter bar in Explorer, plus client-side 1600px JPEG resizing & phone camera viewing photo uploads in property.html.",
+        "Feature \u2014 Zero-Dependency Two-Way Cloud Sync (src/v2/cloud_sync.py, src/v2/detail_presenter.py, src/v2/cli.py):",
+        "Added compute_detail_shard_id() + build_shortlist_detail_shards() (7,776 shortlist details packed into 64 gzip shards, 14.82 MB total across 69 objects in pf-web-bundles, 15 MB Postgres total) and sync-cloud / export-web-static --out dist/web CLI commands (75 / 75 unit tests passing).",
+        "Mobile Viewing Card UI (390px) & 24/7 Cloud Sync:",
+        "Responsive < 768px mobile cards with quick search/score/commute bar, direct external portal links, and phone camera viewing photo uploads (pf-viewing-photos)."
+      ]
+    },
+    {
+      "version": "v2.14.4",
+      "date": "2026-12-03",
+      "title": "Configurable Disguised Shared Ownership Price/Sqm Guard",
+      "summary": "Bugfix \u2014 Reclassify Stripped-Tag Shared Ownership Shares (src/v2/adapters.py, src/v2/portals/specialists.py, config/engine_config.json):",
+      "tags": [
+        "UI",
+        "Finance",
+        "Portals",
+        "Fix",
+        "Infra"
+      ],
+      "tryRoute": "#/",
+      "hasBeforeAfter": false,
+      "screenshots": [],
+      "bullets": [
+        "Bugfix \u2014 Reclassify Stripped-Tag Shared Ownership Shares (src/v2/adapters.py, src/v2/portals/specialists.py, config/engine_config.json):",
+        "Added configurable discovery_machine_rules.disguised_so_guard (max_implausible_100pct_price_gbp: 165000, min_plausible_100pct_gbp_per_sqm: 2750, outer-commuter exemptions) and is_disguised_shared_ownership_price() so portals that strip \"Shared Ownership\" labels (notably Jitty) never slip \u00a3112.5k Wandsworth or \u00a3137.5k Canary Wharf shares into 100% Flat with \u00a30 rent.",
+        "Backfilled 197 existing vault listings (62 Jitty, 61 Rightmove, 36 OnTheMarket, 30 Foxtons, 6 Purplebricks, 1 Share to Buy, 1 TheHouseShop) into SO (?%) (SOWN_OR_TEXT_SO_SHARE_OMITTED, 25% assumed share + 2.75% estimated SO rent) and ran apply-config (#jt_9MkwL58wCgXT0gIKQFU1 now SO (?%), 2.75% est. rent, \u00a31,496.47/mo; #jt_x9fFAVgZsjygjazgxF1G \u00a31,795.68/mo; 7,776 active deduplicated shortlist listings; 71 / 71 tests passing).",
+        "Bugfix \u2014 \"Cash Only\" Pattern Expansion (src/v2/discovery.py, src/v2/adapters.py, config/engine_config.json): Expanded cash_buyers_only_patterns to catch Cash Only (#95387079), only Cash Buyers (#89131137), *CASH BUYERS (#90747171), and SUITABLE FOR CASH BUYERS* (#94556607) without excluding \"cash buyers welcome\" / \"cash purchase option\", and wired live regex re-evaluation into refilter_observations (169 total EXCLUDED_CASH_BUYERS_ONLY in vault)."
+      ]
+    },
+    {
+      "version": "v2.14.3",
+      "date": "2026-12-03",
+      "title": "Verified New-Build Guard, Modern CLIP Prompts & 85% Ex-Council Threshold",
+      "summary": "Bugfix \u2014 Eliminate CLIP False-Positive Exclusions on Modern New Builds (src/v2/vision_classifier.py, config/engine_config.json):",
+      "tags": [
+        "UI",
+        "Finance",
+        "Vision",
+        "Portals",
+        "Fix",
+        "Infra"
+      ],
+      "tryRoute": "#/",
+      "hasBeforeAfter": false,
+      "screenshots": [],
+      "bullets": [
+        "Bugfix \u2014 Eliminate CLIP False-Positive Exclusions on Modern New Builds (src/v2/vision_classifier.py, config/engine_config.json):",
+        "Added detect_verified_new_build(): structurally identifies verified modern/new-build developments (Year built >= 2005, Shared Ownership New Build, NHBC / 10-year warranty, NEW_BUILD_INITIAL_LEASE_GRANT, or >=200 yr modern-spec leases, while excluding explicit \"ex-local authority\" descriptions), protecting 1,229 / 8,493 embedded properties from false EX_COUNCIL exclusion and zeroing LSOA_SOCIAL_RENTED_PCT postcode guilt-by-association on new regeneration blocks.",
+        "Added contemporary London brick/recessed-balcony new-build prompts into PROMPT_GROUPS[\"private\"] (prompt_vecs_v6.npz) and removed the np.maximum(outside_ugly_zs, ...) floor so owner KEEP_GOOD_BUILDING clicks genuinely lower probabilities on similar modern buildings.",
+        "Raised discovery_machine_rules.vision_ex_council_prob_threshold from 0.72 \u2192 0.85 so only unmistakable ex-council/brutalist blocks are auto-excluded (715 \u2192 80 remaining EXCLUDED_EX_COUNCIL_VISION rows), restoring false-positive top contenders (#stb_259975 Corner Place E2, #stb_702068 Garrett Apts SW18, #stb_699237 Levyne Court EC1R) to 7,802 active deduplicated shortlist listings (70 / 70 tests passing).",
+        "UI \u2014 Nearest Station Multi-Select Filter: Added searchable nearest_station multi-select (Include / Exclude + Count \u2193 sort + Saved Searches support) stacked inside the Station \u00b7 Walk column filter cell in docs/control_center/index.html.",
+        "Bugfix \u2014 Rem. Rent % Canonical Fallback (src/v2/control_center_builder.py): Populated so_rent_pct from property_evaluations.financial_trace_json when a cross-portal surviving listing omits monthly rent in its own facts (e.g. #otm_20363015 + #stb_591845 \u2192 1.65%, bringing Rem. Rent % coverage to 1,639 / 1,639 SO shortlist flats)."
+      ]
+    },
+    {
+      "version": "v2.14.2",
+      "date": "2026-12-03",
+      "title": "Multi-Portal CLIP Vision Sweep Across All score >= 68 Contenders",
+      "summary": "Feature \u2014 Multi-Portal Gallery Extraction & Fast Thumbnail Resizing (src/v2/vision_classifier.py, src/v2/portals/specialists.py):",
+      "tags": [
+        "UI",
+        "Vision",
+        "Portals",
+        "Infra"
+      ],
+      "tryRoute": "#/",
+      "hasBeforeAfter": false,
+      "screenshots": [],
+      "bullets": [
+        "Feature \u2014 Multi-Portal Gallery Extraction & Fast Thumbnail Resizing (src/v2/vision_classifier.py, src/v2/portals/specialists.py):",
+        "Added 480px Serverless Image Handler base64 thumbnail resizing (16.6\u00d7 smaller downloads) for sih.cdn.sharetobuy.com and jitty-cdn.com/blobs/ (?variant=thumb_1x) gallery extraction, backfilling full galleries on 117 / 117 Jitty score >= 68 contenders (8.6s).",
+        "6-Head Local ONNX CLIP ViT-B/32 Sweep (0 API Cost):",
+        "Embedded 5,056 gallery photos (up to 8 exterior/balcony/kitchen/interior photos per listing) across 709 / 712 previously unembedded score >= 68 multi-portal contenders (Share to Buy, Jitty, OnTheMarket, Foxtons, Dexters, Rightmove, Purplebricks), bringing total vision-embedded properties in SQLite to 8,493.",
+        "Re-ran VisionActiveLearner.retrain_and_predict_all() + apply-owner-rules: automatically caught and filtered 150 disguised ex-council / ugly / sunken / unmodernised contenders out of the score >= 68 pool (1,044 \u2192 894, with 881 / 894 = 98.5% vision-scored; remaining 13 have no agent photos), leaving 7,001 visually audited deduplicated shortlist listings (69 / 69 tests passing).",
+        "Added \ud83d\udee1\ufe0f Review Auto-Excluded by CLIP (High Score First) mode + multi-portal card URLs in the Vision Trainer (docs/control_center/index.html, src/v2/vision_classifier.py) so high-scoring auto-excluded flats (#stb_259975, #stb_702068, #stb_699237, etc.) can be 1-click approved (Space) and restored to the shortlist."
+      ]
+    },
+    {
+      "version": "v2.14.1",
+      "date": "2026-12-03",
+      "title": "S106 Low-Competition Max-Income Cap Boost & Symmetric Reverse Min-Income Curve",
+      "summary": "Feature \u2014 Gradual S106 Max-Income Cap Preferred-Feature Boost (config/engine_config.json, src/v2/math_engine.py):",
+      "tags": [
+        "UI",
+        "Finance",
+        "Portals",
+        "Fix",
+        "Infra"
+      ],
+      "tryRoute": "#/",
+      "hasBeforeAfter": false,
+      "screenshots": [],
+      "bullets": [
+        "Feature \u2014 Gradual S106 Max-Income Cap Preferred-Feature Boost (config/engine_config.json, src/v2/math_engine.py):",
+        "Audited all 19,362 vault listings: standard London Shared Ownership uses the statutory GLA \u00a390,000 cap, leaving only 35 shortlist flats with stricter council Section 106 / Pocket Living intermediate caps (< \u00a390,000). Because strict upper caps (\u00a350.25k\u2013\u00a360k+) legally disqualify higher-earning competing buyers while keeping \u00a350,250 eligible, converted < \u00a390k max-income caps from a UI filter into a declarative Preferred Low-Competition Feature (scoring_rules.income_eligibility_scoring.max_income_cap_boost_anchors):",
+        "\u00a350,250\u2013\u00a352,000: +16.0 pts \u00b7 \u00a352k\u2013\u00a356k: +16.0 \u2192 +11.5 pts \u00b7 \u00a356k\u2013\u00a360k: +11.5 \u2192 +8.0 pts (promoting #stb_781010 The Candle Factory SW11 \u00a358k cap to #1 at 90.37 and #stb_781028 \u00a360k cap to #4 at 88.20) \u00b7 \u00a360k\u2013\u00a370k: +8.0 \u2192 +4.0 pts \u00b7 \u00a370k\u2013 0.0 pts \u00b7 < \u00a350,250: -20.0 pts ineligible warning.",
+        "Feature \u2014 Symmetric Reverse Minimum-Income Penalty Above \u00a356k & Expanded Multi-Portal Extractors (src/v2/adapters.py):",
+        "Replaced coarse Python-hardcoded min-income steps with smooth declarative min_income_req_anchors ( = \u00a375k: -20.0 pts), wired identically across control_center_builder.py and detail_presenter.py.",
+        "Expanded extract_max_income_cap_gbp (including 100% Pocket Living \u00a383,662 S106 homes, Greenwich \u00a371k/\u00a388k caps, and number-first \"\u00a356,200 household income cap\", with investor rental-yield guards) and extract_min_income_requirement_gbp (231 shortlist flats extracted; 118 penalised above \u00a356k, including #90453420 at \u00a366.4k).",
+        "Removed the \ud83d\udd12 MaxInc filter box from docs/control_center/index.html and added emerald/teal \ud83c\udfaf S106 Cap / \u2728 S106 Cap boost badges (68 / 68 tests passing)."
+      ]
+    },
+    {
+      "version": "v2.14.0",
+      "date": "2026-12-03",
+      "title": "Declarative Owner Rules Engine, 324-District Areas Map, Cross-Portal Dedup & 10-Portal London Expansion",
+      "summary": "Feature \u2014 Zero-Hardcode Declarative Owner Rules Engine (src/v2/owner_rules.py, config/engine_config.json):",
+      "tags": [
+        "UI",
+        "Finance",
+        "Portals",
+        "Fix",
+        "Infra"
+      ],
+      "tryRoute": "#/filters",
+      "hasBeforeAfter": false,
+      "screenshots": [
+        {
+          "src": "./assets/changelog/feat_v2140_areas_map.jpg",
+          "alt": "324-District Areas & Declarative Owner Rules Map"
+        }
+      ],
+      "bullets": [
+        "Feature \u2014 Zero-Hardcode Declarative Owner Rules Engine (src/v2/owner_rules.py, config/engine_config.json):",
+        "Eliminated all hard-coded Python area lists, FMV flex caps (700k/625k), and UI-hidden walk thresholds. All owner rules (AREA_EXCLUDE, AREA_FLEX, QUALITY_FLEX, BUDGET_BY_BEDS) now live as editable data in config/engine_config.json -> owner_rules with live POST /api/owner-rules updates and explicit filter codes in current_listing_filter_state.",
+        "Monthly Budget by Bedrooms (MONTHLY_BUDGET): 1-bed = 70 OR score >= 80 OR in a Preferred Area, else gradual -4.0 pts / \u00a3100 penalty (\ud83d\udcc9 budget \u2014 583 flats); 1-bed > \u00a32,000/mo hidden; 2-bed <= \u00a32,200/mo; 3-bed+ / global ceiling <= \u00a32,300/mo (1,349 over-budget flats hidden, reversible offline in seconds). Raised SO scan ceiling (max_so_full_market_value_gbp & SHARE_TO_BUY_SO) from \u00a3550k \u2192 \u00a3850k.",
+        "Steeper Linear SO Remaining-Rent Slope (> 3.0%): Added configurable so_rent_pct_steep_threshold: 3.0 + so_rent_pct_steep_extra_slope: 22.0 on top of base 18.0 slope above 2.65% in src/v2/math_engine.py, applying a sharper gradual penalty above 3.0% without hard-hiding listings.",
+        "Synced Excluded Outcodes & Riverside Flex: Enforced all 22 excluded outcodes (E12, N9, SE2, E7, E6, E13, UB1, UB2, N15, CR0, CR2, CR3, CR4, CR5, CR6, CR7, CR8, SE19, SE25, N17, IG11, N13), RIVERSIDE_FLEX (SW11, SW8, SW18, SE16, E14 \u2192 20m walk / 55m work), and STRONG_LISTING_WALK_FLEX (+3m walk for score >= 80 or affluence >= 70).",
+        "Feature \u2014 \ud83d\uddfa\ufe0f Areas & Rules 324-District London Polygon Map (src/v2/area_manager.py, docs/control_center/index.html):",
+        "Built config/geo/london_postcode_districts.geojson (324 London postcode districts dissolved from ONS boundaries) via scripts/build_london_district_geojson.py.",
+        "Added interactive \ud83d\uddfa\ufe0f Areas & Rules mode with 4 choropleth views (Rule Status, Shortlist Count, Median Work Commute, Street Affluence), 1-click Exclude / Flex / Clear per district, JSON rule editor, cached /api/map + /api/areas + /api/geo/districts endpoints, merged duplicate SW11 preferred area, and replaced watermarked CARTO tiles with configurable OpenStreetMap tiles (mobility_profile.map_tiles).",
+        "Feature \u2014 Strict Cross-Portal Deduplicator (src/v2/dedup.py) & 10-Portal Adapter Registry (src/v2/portals/):",
+        "Built 3-tier CrossPortalDeduplicator (EXACT_UNIT_NUMBER, EXACT_POSTCODE_SPEC, GEO_PROXIMITY_SPEC) with strict vetoes on bedrooms, sale mechanism, plot/flat designator, floor ordinal, and area > 2.5 m\u00b2. Linked 2,305 cross-portal duplicate pairs and collapsed 1,104 duplicate shortlist rows while preserving owner decisions/notes and rendering \ud83d\udd17 +Portal (1,370 multi-portal shortlist units).",
+        "Expanded from 2 to 10 open London portals (RIGHTMOVE: 9,954, ONTHEMARKET: 2,795, JITTY: 2,304, FOXTONS: 1,779, SHARE_TO_BUY: 1,531, DEXTERS: 753, PURPLEBRICKS: 228, THEHOUSESHOP: 8, LQ_HOMES: 8, NHG_LATIMER: 2 \u2014 19,362 total vault listings, 7,147 active deduplicated shortlist listings), with 8 / 10 London catalogs 100% exhausted and clean AntiBotBlockedError stops on Cloudflare Turnstile portals (Zoopla, PrimeLocation, Peabody, Home.co.uk).",
+        "Backfilled 2,835 ONS LSOA21 street-affluence scores via bulk postcodes.io lookups across newly ingested multi-portal listings."
+      ]
+    },
+    {
+      "version": "v2.13.0",
+      "date": "2026-12-01",
+      "title": "Second Portal Adapter: Share to Buy / Homes for Londoners",
+      "summary": "Feature \u2014 Full ShareToBuyAdapterV2 Integration (SHARE_TO_BUY):",
+      "tags": [
+        "UI",
+        "Finance",
+        "Vision",
+        "Portals",
+        "Infra"
+      ],
+      "tryRoute": "#/filters",
+      "hasBeforeAfter": false,
+      "screenshots": [],
+      "bullets": [
+        "Feature \u2014 Full ShareToBuyAdapterV2 Integration (SHARE_TO_BUY):",
+        "Connected sharetobuy.com (the dedicated UK Shared Ownership portal powering the Mayor of London's official Homes for Londoners inventory) via ShareToBuyAdapterV2 (src/v2/adapters.py) and ShareToBuySearchSpec (src/v2/contracts.py).",
+        "Extracts structured Share %, Share Price, Full Market Value, Monthly SO Rent, Monthly Service Charge, full UK Postcode, Material Information table (Lease Length, Floor, Communal lift, Outside Space/Garden, Unit size, Council Tax Band), Eligibility clauses, high-res CDN gallery & floorplans, exact map coordinates, and nearest stations.",
+        "Added scan-sharetobuy CLI command (--scheme both|resale|newbuild --max-cards ...), multi-portal enrich-queued --portal SHARE_TO_BUY with automatic postcodes.io LSOA21 street-affluence lookup (src/v2/pipeline.py), SHARE_TO_BUY liveness sweeping (src/v2/liveness.py & src/v2/detail_presenter.py), and dynamic portal badges/links in docs/control_center/index.html and docs/control_center/property.html.",
+        "Full London Share to Buy Sweep & 4-Tier Minimum-Income Scoring (0 Errors):",
+        "Scanned 100% (1,459 / 1,459) of London Share to Buy flats (49 pages, up to \u00a3650k FMV) and enriched 887 additional detail pages with 0 errors, bringing Share to Buy to 1,167 live shortlist flats (5,453 total active listings).",
+        "Added extract_min_income_requirement_gbp (prioritizing Single over Dual) + extract_max_income_cap_gbp + 4-tier minimum-income scoring (>\u00a362k: -14.0, \u00a356k\u2013\u00a362k: -5.0, \u00a352k\u2013\u00a356k: 0, <\u00a352k: +3.5), plus zero-column MinInc/MaxInc range filters, compact full-width table fit, and \ud83c\udfe2 Group by Building + 1-click \u2715 Reject all in Building in docs/control_center/index.html.",
+        "Added declarative excluded_outcodes hard filter, flexed SO FMV cap, flexed riverside walk limit, added TW8 (Brentford) to Preferred Areas, seeded 150 top shortlist + 100 outcode TfL routes, and saved FAVOURITES_VIEWING_CALL_SHEET.md (4,858 active listings; 48 / 48 tests passing)."
+      ]
+    },
+    {
+      "version": "v2.12.1",
+      "date": "2026-12-01",
+      "title": "Saved Searches CRUD, #93103581 Walk-Limit Fix & #95732466 SO Rent Floor",
+      "summary": "Feature \u2014 Full Saved Searches Manager (\ud83d\udd16 Saved Searches): Added Add (+ Save Current Search), Update (\u21bb Update Active), Rename (\u270e Rename), and Delete (\ud83d\uddd1 Delete) controls in docs/control_center/index.html. Converted the\u2026",
+      "tags": [
+        "UI",
+        "Finance",
+        "Fix"
+      ],
+      "tryRoute": "#/",
+      "hasBeforeAfter": false,
+      "screenshots": [
+        {
+          "src": "./assets/changelog/feat_v2121_more_filters.jpg",
+          "alt": "Slide-Over More Filters Drawer"
+        }
+      ],
+      "bullets": [
+        "Feature \u2014 Full Saved Searches Manager (\ud83d\udd16 Saved Searches): Added Add (+ Save Current Search), Update (\u21bb Update Active), Rename (\u270e Rename), and Delete (\ud83d\uddd1 Delete) controls in docs/control_center/index.html. Converted the hardcoded \ud83d\udc8e Low-Rent SO shortcut into an editable saved search with Rem. Rent <= 2.5% (up from 2.0%).",
+        "*Bugfix \u2014 #93103581 (Rubicon Court, King's Cross) Hidden by Walk Limit: Fixed src/v2/mobility.py where 1-bus + Tube itineraries (2 min actual walk on #93103581) were being hidden using the discarded* rail-only route's 19 min walk. Restored #93103581 (#12 overall, 80.24 score, 26m to work) plus 43 other 1-bus + Tube listings, with regression test test_06.",
+        "*Bugfix \u2014 #95732466 (Milliner House, Chelsea SW10) Subsidized SO Rent Floor: Lowered min_plausible_so_rent_annual_rate_pct in config/engine_config.json from 1.0% \u2192 0.4%* so genuine verified subsidized rents like #95732466's \u00a3255.02/mo (0.74%) are no longer overridden to 2.75% (\u00a3945/mo), restoring its monthly cost (\u00a31,259.35/mo) and score (55.28 \u2192 71.05).",
+        "Saved Searches CRUD & Slide-Over Soft Filters Drawer:",
+        "Full Add / Update / Rename / Delete saved views (\ud83d\udd16 Views), Rating Profile switch, Group by Building, MinInc expression filter, and Hide Disapproved / Low-Rent Exceptions toggles."
+      ]
+    },
+    {
+      "version": "v2.12.0",
+      "date": "2026-11-30",
+      "title": "Turnkey Modernisation CapEx (+\u00a335k) & #87778074 Visual Training",
+      "summary": "Structural Math Fix (\"Fake Bargain\" Trap): Added compute_modernisation_capex_impact (src/v2/math_engine.py) and detect_needs_modernisation_text (src/v2/adapters.py, with guards against \"recently modernised\" / \"newly r\u2026",
+      "tags": [
+        "Finance",
+        "Vision",
+        "Fix",
+        "Infra"
+      ],
+      "tryRoute": "#/",
+      "hasBeforeAfter": false,
+      "screenshots": [],
+      "bullets": [
+        "Structural Math Fix (\"Fake Bargain\" Trap): Added compute_modernisation_capex_impact (src/v2/math_engine.py) and detect_needs_modernisation_text (src/v2/adapters.py, with guards against \"recently modernised\" / \"newly refurbished\").",
+        "Applies +\u00a335,000 unmortgageable upfront cash refurb CapEx (-5.13 pts financial impact) + -8.00 pts Owner-Occupier hassle penalty (-13.13 pts total) + \ud83d\udee0\ufe0f Mod +\u00a335k badge in Explorer and Detail view.",
+        "Visual Unmodernised Shell Detector (prompt_vecs_v5.npz): Hid #87778074 (Dibdin House, W9 \u2014 stripped 1970s council-shell kitchen & bath) and trained CLIP on its 3 photos. Embedded 1,394 kitchen/bathroom photos across all >= 68 pt contenders, flagging 174 flats (132 from text + 42 purely visually) and auto-excluding 13 severely ugly interiors."
+      ]
+    },
+    {
+      "version": "v2.11.1",
+      "date": "2026-11-30",
+      "title": "30.11 Rightmove Delta Refresh & Permanent Liveness Sweeper",
+      "summary": "7-Day Rightmove Delta Refresh (24.11 \u2013 30.11): Scanned 822 recent cards (SHARED_OWNERSHIP + STANDARD_FLATS), enriched 74 new detail pages, embedded 785 new photos, and seeded 50 new TfL commute routes.",
+      "tags": [
+        "UI",
+        "Portals"
+      ],
+      "tryRoute": "#/",
+      "hasBeforeAfter": false,
+      "screenshots": [],
+      "bullets": [
+        "7-Day Rightmove Delta Refresh (24.11 \u2013 30.11): Scanned 822 recent cards (SHARED_OWNERSHIP + STANDARD_FLATS), enriched 74 new detail pages, embedded 785 new photos, and seeded 50 new TfL commute routes.",
+        "Permanent \"Removed by Agent / Sold STC\" Solution (src/v2/liveness.py):",
+        "Verified 100% (4,382) of active shortlist listings live against Rightmove (0 network errors), purging 136 removed / Sold STC listings.",
+        "Added python3 -m src.v2.cli sweep-liveness CLI command and automatic on-click liveness verification in src/v2/detail_presenter.py for rows older than 12h.",
+        "Wickside PDF Analysis: Confirmed Southern Housing's \u00a350k / \u00a365k / \u00a390k income caps are LLDC/Hackney Section 106 covenants; at \u00a350,250, 5th-floor 1-beds 503/504 (\u00a365k cap) and all Phase 2 2-beds (\u00a390k cap) are eligible."
+      ]
+    },
+    {
+      "version": "v2.11.0",
+      "date": "2026-11-30",
+      "title": "Sloped Roof / Velux, Quirky Split-Level & Windowless Bedroom Rules + Top-420 Sweep",
+      "summary": "Interior Layout & Photo Scoring:",
+      "tags": [
+        "UI",
+        "Vision",
+        "Portals",
+        "Fix",
+        "Infra"
+      ],
+      "tryRoute": "#/vision",
+      "hasBeforeAfter": false,
+      "screenshots": [],
+      "bullets": [
+        "Interior Layout & Photo Scoring:",
+        "Sloped Roof / Tilted Velux Windows (#94119522): Kept in list with -8.0 pts penalty + \ud83d\udcd0 Roof/Velux badge + 5th 1-click [\ud83d\udcd0Roof] tag (SLOPED_ROOF_VELUX) in Vision Trainer.",
+        "Quirky Split-Level / Stairs-in-Bathroom & Exposed Pipes (#95735016): -6.5 to -10.0 pts penalty + \ud83e\ude9c Split-Level badge.",
+        "Windowless / Borrowed-Light / Sub-Pavement Bedrooms (#87446121): Hard-excluded (EXCLUDED_WINDOWLESS_BEDROOM).",
+        "Automated Top-420 Interior CLIP Sweep: Backfilled 200 missing galleries and embedded 2,210 interior bedroom/bathroom/kitchen photos into CLIP, producing a visually audited Top 10 shortlist.",
+        "Floor & Kitchen Filters: Hard-excluded sub-1st-floor flats (Ground Floor / Basement / Lower Ground, e.g. #93978084 \u2014 1,501 excluded, while protecting #93103581 10th floor against lazy Rightmove dropdowns) and tiny kitchens (< 4.9 m\u00b2 or kitchenette).",
+        "Vision Trainer Fixes: Eliminated #93187512 infinite batch loop via permanent SQLite vision_seen_history + POST /api/vision/next-batch; added instant auto-save on every photo click + 4th-click CLEAR revert; added renovated-bathroom guard (#94085718)."
+      ]
+    },
+    {
+      "version": "v2.9.0",
+      "date": "2026-11-27",
+      "title": "6-Head Local ONNX CLIP Vision Active Learning",
+      "summary": "Embedded 25,502+ photos locally via ONNX CLIP ViT-B/32 at zero API cost (property_vision_embeddings).",
+      "tags": [
+        "Vision",
+        "Infra"
+      ],
+      "tryRoute": "#/",
+      "hasBeforeAfter": false,
+      "screenshots": [],
+      "bullets": [
+        "Embedded 25,502+ photos locally via ONNX CLIP ViT-B/32 at zero API cost (property_vision_embeddings).",
+        "Multi-head active learning (Outside Ugly / Ex-Council / Netted Balcony, Inside Condition, Sunken Patio, Tiny Kitchen) with 1-click photo labeling and millisecond retraining (retrain_and_predict_all)."
+      ]
+    },
+    {
+      "version": "v2.7.0 \u2013 v2.8.0",
+      "date": "2026-11-26",
+      "title": "Math Model v3 & Official LSOA21 Street Affluence",
+      "summary": "3.5-Year Exit Horizon & 5-Pillar Scoring: FMV-scaled fair monthly cost, SC / FMV dead-money ratio, suspect monthly-SC-as-annual guard, SO remaining-rent % curve, 100-year exit-lease cliff curve, and FRAEW/cladding cau\u2026",
+      "tags": [
+        "UI",
+        "Finance",
+        "Fix",
+        "Infra"
+      ],
+      "tryRoute": "#/",
+      "hasBeforeAfter": false,
+      "screenshots": [
+        {
+          "src": "./assets/changelog/feat_v270_whitebox_scores.jpg",
+          "alt": "White-Box Math v3 Score Breakdown"
+        }
+      ],
+      "bullets": [
+        "3.5-Year Exit Horizon & 5-Pillar Scoring: FMV-scaled fair monthly cost, SC / FMV dead-money ratio, suspect monthly-SC-as-annual guard, SO remaining-rent % curve, 100-year exit-lease cliff curve, and FRAEW/cladding caution penalty.",
+        "Pure Street Affluence (lsoa_affluence): Built strictly from official UK ONS TS062 + IoD2025 Income Non-Deprivation (zero crime/transport/environment mixing)."
+      ]
+    },
+    {
+      "version": "v2.6.0",
+      "date": "2026-11-25",
+      "title": "Live TfL Mobility Engine & 2-View London Map",
+      "summary": "TfL Commute Routing: Routed commute to Finchley Road (09:15, \u226445m) + fastest Central London hub (19:00, \u226425m), baseline delta vs N12 8HS, max 1 bus, \u226415m bike promotion, SQLite mobility_route_cache, and interactive Lo\u2026",
+      "tags": [
+        "UI",
+        "Finance",
+        "Portals",
+        "Fix",
+        "Infra"
+      ],
+      "tryRoute": "#/enquiries",
+      "hasBeforeAfter": false,
+      "screenshots": [
+        {
+          "src": "./assets/changelog/feat_v260_map_preferred.jpg",
+          "alt": "London Map \u2014 Preferred Areas Commute View"
+        },
+        {
+          "src": "./assets/changelog/feat_v250_enquiries_crm.jpg",
+          "alt": "Enquiries & Shortlist CRM Tracker"
+        }
+      ],
+      "bullets": [
+        "TfL Commute Routing: Routed commute to Finchley Road (09:15, \u226445m) + fastest Central London hub (19:00, \u226425m), baseline delta vs N12 8HS, max 1 bus, \u226415m bike promotion, SQLite mobility_route_cache, and interactive London Map view.",
+        "Deterministic Financial Core: UK SDLT (+5% additional/overseas dwelling schedule), Shared Ownership resale vs new-lease grant distinction, tiered LTV mortgage amortization, and 5-year projections.",
+        "23-Table SQLite Vault & Enquiries CRM: Deduplicated canonical_units, append-only listing_snapshots, Enquiries & Notes pipeline, hot-reloadable engine_config.json, and migration from monolithic 3.93 MB HTML to lightweight static UI + /api/items."
+      ]
+    }
+  ]
+}

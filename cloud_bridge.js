@@ -651,6 +651,60 @@
     return payload;
   }
 
+  async function handleGetRentals() {
+    await ensureUser();
+    const [catRentals, live, adm] = await Promise.all([
+      fetchScopedBundleJson('catalog', 'rentals.json.gz'),
+      loadLiveMaps(),
+      loadAdminOverlaysIfAdmin(),
+    ]);
+    const base = JSON.parse(JSON.stringify(catRentals || { ok: true, items: [] }));
+    const rentalsOv = (adm.overlay && adm.overlay.rentals) || {};
+    const decByPid = new Map(live.decisions.map((d) => [String(d.pid), d]));
+    const notesByPid = new Map();
+    for (const n of live.notes) {
+      const pid = String(n.pid);
+      if (!notesByPid.has(pid)) notesByPid.set(pid, []);
+      notesByPid.get(pid).push(formatNoteRow(n));
+    }
+    let matching = 0;
+    base.items = (base.items || []).map((it) => {
+      const pid = String(it.pid);
+      const copy = { ...it };
+      if (currentUserRole === 'admin') {
+        const ov = rentalsOv[pid];
+        if (ov) {
+          copy.status_kind = ov.status_kind || copy.status_kind;
+          copy.decision_status = ov.decision_status || copy.decision_status;
+          copy.decision_reason = ov.decision_reason || copy.decision_reason;
+          copy.notes = ov.notes || copy.notes || [];
+          copy.work_delta_vs_now = ov.work_delta_vs_now;
+          copy.centre_delta_vs_now = ov.centre_delta_vs_now;
+          if (Array.isArray(ov.income_warnings) && ov.income_warnings.length) {
+            copy.warnings = [...(copy.warnings || []), ...ov.income_warnings];
+          }
+          copy.matches_default_criteria = ov.matches_default_criteria;
+        }
+        const d = decByPid.get(pid);
+        if (d) {
+          const st = String(d.decision_status || 'UNREVIEWED').toUpperCase();
+          copy.decision_status = st;
+          copy.decision_reason = d.reason || '';
+          copy.status_kind = st === 'FAVOURITE' ? 'FAVOURITE' : st === 'REJECTED' ? 'REJECTED' : 'ACTIVE';
+        }
+        if (notesByPid.has(pid)) {
+          const seen = new Set((copy.notes || []).map((x) => `${x.note_kind}|${x.note_body}`));
+          const extra = notesByPid.get(pid).filter((x) => !seen.has(`${x.note_kind}|${x.note_body}`));
+          copy.notes = [...extra, ...(copy.notes || [])];
+        }
+      }
+      if (copy.matches_default_criteria) matching += 1;
+      return copy;
+    });
+    if (base.summary) base.summary.matching = matching;
+    return jsonResponse(base);
+  }
+
   async function handleGetItems() {
     await ensureUser();
     const [catItems, live, adm] = await Promise.all([
@@ -1136,6 +1190,9 @@
       }
       if (path.startsWith('/api/items')) {
         return await handleGetItems();
+      }
+      if (path.startsWith('/api/rentals')) {
+        return await handleGetRentals();
       }
       if (path.startsWith('/api/property/')) {
         const pid = path.split('/api/property/')[1].replace(/^\/+|\/+$/g, '');
