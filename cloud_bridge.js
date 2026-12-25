@@ -1194,6 +1194,28 @@
       if (path.startsWith('/api/rentals')) {
         return await handleGetRentals();
       }
+      if (path.startsWith('/api/market-pulse') && method === 'GET') {
+        await ensureUser();
+        const [catMp, adm] = await Promise.all([
+          fetchScopedBundleJson('catalog', 'market_pulse.json.gz'),
+          loadAdminOverlaysIfAdmin(),
+        ]);
+        const out = JSON.parse(JSON.stringify(catMp || { ok: false, outcodes: {}, boroughs: {} }));
+        const mpOv = (adm.overlay && adm.overlay.market_pulse) || null;
+        if (currentUserRole === 'admin' && mpOv) {
+          if (mpOv.personal_profile) out.personal_profile = mpOv.personal_profile;
+          if (mpOv.selection) out.selection = mpOv.selection;
+          if (mpOv.owner_meta && out.outcodes) {
+            for (const [oc, m] of Object.entries(mpOv.owner_meta)) {
+              if (out.outcodes[oc]) {
+                out.outcodes[oc].owner_counts = m.owner_counts || out.outcodes[oc].owner_counts;
+                out.outcodes[oc].reason_tags = m.reason_tags || out.outcodes[oc].reason_tags;
+              }
+            }
+          }
+        }
+        return jsonResponse(out);
+      }
       if (path.startsWith('/api/property/')) {
         const pid = path.split('/api/property/')[1].replace(/^\/+|\/+$/g, '');
         return await handleGetProperty(pid);
@@ -1207,6 +1229,10 @@
       if (path.startsWith('/api/geo/districts')) {
         await ensureUser();
         return jsonResponse(await fetchScopedBundleJson('catalog', 'districts.geojson.gz'));
+      }
+      if (path.startsWith('/api/geo/boroughs')) {
+        await ensureUser();
+        return jsonResponse(await fetchScopedBundleJson('catalog', 'boroughs.geojson.gz'));
       }
       if (path.startsWith('/api/config') && method === 'GET') {
         return await handleGetConfig();
